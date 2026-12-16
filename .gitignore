@@ -1,0 +1,30 @@
+# Dependencies & build output
+node_modules/
+.svelte-kit/
+build/
+dist/
+.vite/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+
+# Environment & local data
+.env
+.env.*
+!.env.example
+data/
+.config/
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+
+# Logs, OS, editor
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
