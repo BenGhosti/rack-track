@@ -1,0 +1,22 @@
+services:
+  rack-track:
+    build:
+      context: .
+    image: rack-track:local
+    container_name: rack-track
+    restart: unless-stopped
+    ports:
+      - "${RACK_TRACK_BIND_IP:-0.0.0.0}:${RACK_TRACK_PORT:-3000}:3000"
+    volumes:
+      - "${RACK_TRACK_APPDATA:-/mnt/user/appdata/rack-track}:/config"
+    environment:
+      PUID: "99"
+      PGID: "100"
+      UMASK: "077"
+      TZ: "${TZ:-Europe/Berlin}"
+      DATA_DIR: "/config"
+      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN in .env, e.g. https://rack.example.com}"
+      TRUSTED_PROXIES: "${TRUSTED_PROXIES:?Set TRUSTED_PROXIES in .env, e.g. 192.168.1.10/32}"
+      CLIENT_IP_HEADER: "${CLIENT_IP_HEADER:-x-real-ip}"
+    security_opt:
+      - no-new-privileges:true

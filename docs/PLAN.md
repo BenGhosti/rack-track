@@ -1,6 +1,6 @@
 # RackTrack – MVP-Plan
 
-**Status:** Entwurf zur Freigabe  
+**Status:** Umgesetzt – Abweichungen und Audit-Ergebnisse siehe [`AUDIT.md`](AUDIT.md)  
 **Repo:** `BenGhosti/rack-track` (privat)  
 **Ziel:** Selbst gehostete Hardware-Inventar-Webapp für einen einzelnen Admin, gebaut für Unraid, erreichbar über Cloudflare → nginx → App, als installierbare PWA auf Handy und Desktop.
 

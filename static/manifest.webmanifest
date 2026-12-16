@@ -1,0 +1,46 @@
+{
+	"name": "RackTrack",
+	"short_name": "RackTrack",
+	"description": "Self-hosted hardware inventory",
+	"start_url": "/",
+	"scope": "/",
+	"display": "standalone",
+	"background_color": "#070c12",
+	"theme_color": "#070c12",
+	"icons": [
+		{
+			"src": "/icons/icon-192.png",
+			"sizes": "192x192",
+			"type": "image/png",
+			"purpose": "any"
+		},
+		{
+			"src": "/icons/icon-512.png",
+			"sizes": "512x512",
+			"type": "image/png",
+			"purpose": "any"
+		},
+		{
+			"src": "/icons/icon-maskable-512.png",
+			"sizes": "512x512",
+			"type": "image/png",
+			"purpose": "maskable"
+		}
+	],
+	"shortcuts": [
+		{
+			"name": "Scan code",
+			"short_name": "Scan",
+			"description": "Scan a barcode or QR label",
+			"url": "/scan",
+			"icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+		},
+		{
+			"name": "Add item",
+			"short_name": "Add",
+			"description": "Add a new hardware item",
+			"url": "/items/new",
+			"icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+		}
+	]
+}
