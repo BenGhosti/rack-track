@@ -15,6 +15,7 @@ demo-data/
 .env
 .env.*
 !.env.example
+deploy/local/
 data/
 .config/
 *.sqlite
