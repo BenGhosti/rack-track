@@ -254,4 +254,10 @@ docs/                        MCP, DEPLOY_UNRAID, SECURITY, AUDIT, PLAN, screensh
 
 ## License
 
-No license has been chosen yet. Until a license is added, the source is published for viewing and reference only (all rights reserved).
+RackTrack is released under the **RackTrack License** (see [`LICENSE`](LICENSE)) – the same terms as the author's ClipStudio repository. In short:
+
+- You may install, run and use the compiled application free of charge, for private and commercial purposes.
+- You may **not** modify, reverse engineer, create derivative works from, sell, redistribute, share or republish the Software or its source code without prior written permission.
+- Copyright, license and attribution notices must not be removed; the Software is provided without warranty.
+
+For any use beyond these terms, ask the copyright holder for written permission.
