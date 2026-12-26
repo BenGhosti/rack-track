@@ -1,127 +1,138 @@
-# RackTrack – Internes Sicherheits- & Qualitätsaudit
+# RackTrack – Internal Security & Quality Audit
 
-**Datum:** 17. Dezember 2026  
-**Gegenstand:** RackTrack MVP inkl. MCP-Server und API-Key-Verwaltung (Lese- und Schreibzugriff)  
-**Methode:** Statische Code-Review (inkl. unabhängigem Zweit-Review), automatisierte Unit-/Integrations-/E2E-Tests, Produktions-Smoke-Test gegen `server.mjs`, Abhängigkeitsprüfung (`npm audit`), manuelle UI-Prüfung im lokalen Demo-Betrieb.
+**Date:** December 17, 2026  
+**Scope:** RackTrack MVP incl. MCP server and API key management (read and write access)  
+**Method:** Static code review (incl. independent second review), automated unit/integration/E2E tests, production smoke test against `server.mjs`, dependency audit (`npm audit`), manual UI review in local demo mode.
 
 ---
 
-## 1. Ergebnis auf einen Blick
+## 1. Results at a Glance
 
-| Prüfbereich | Ergebnis |
+| Area | Result |
 |---|---|
-| TypeScript/Svelte-Prüfung (`npm run check`) | **0 Fehler, 0 Warnungen** |
-| Unit-/Integrationstests (Vitest) | **45 Tests in 8 Dateien bestanden** |
-| End-to-End-Test (Playwright/Chromium) | **bestanden** (kompletter Workflow inkl. Setup, Inventar, Fotos, Scan, Labels, Settings, API-Key/MCP, Logout/Login, Mobile-Navigation) |
-| Produktions-Smoke-Test (`server.mjs` + simulierte nginx-Header) | **17 Checks bestanden** |
-| Produktionsabhängigkeiten (`npm audit --omit=dev`) | **0 Schwachstellen** |
-| Entwicklungsabhängigkeiten (`npm audit`) | 6 Findings (Dev-Tooling, siehe Abschnitt 5) – **nicht im Produktions-Image** |
-| Unabhängiges Review | 6 konkrete Findings (2× Medium, 1× Medium Dateirechte, 1× Low TOTP, 1× Low MCP-Validierung, 1× Low Docker-Healthcheck) – **alle behoben** |
+| TypeScript/Svelte check (`npm run check`) | **0 errors, 0 warnings** |
+| Unit/integration tests (Vitest) | **45 tests in 8 files passed** |
+| End-to-end test (Playwright/Chromium) | **passed** (complete workflow incl. setup, inventory, photos, scan, labels, settings, API key/MCP, logout/login, mobile navigation) |
+| Production smoke test (`server.mjs` + simulated nginx headers) | **17 checks passed** |
+| Production dependencies (`npm audit --omit=dev`) | **0 vulnerabilities** |
+| Development dependencies (`npm audit`) | 6 findings (dev tooling, see Section 5) – **not in the production image** |
+| Independent review | 6 concrete findings (2× medium, 1× medium file permissions, 1× low TOTP, 1× low MCP validation, 1× low Docker healthcheck) – **all fixed** |
 
-**Fazit:** Keine kritischen oder hohen Schwachstellen im Anwendungscode gefunden. Die Kernmechanismen (Login/2FA, Sessions, Trusted-Proxy-/HTTPS-Prüfung, CSRF, Upload-Pipeline, MCP-Authentifizierung und Schreib-Tools) sind solide umgesetzt. Die im Review gefundenen Lücken wurden vor Abschluss behoben und mit Tests abgesichert. Verbleibende Risiken betreffen die bewusst einfache Architektur (ein Admin, kein Verschlüsselung-at-rest, Docker-Build nicht lokal ausführbar) und das Dev-Tooling.
+**Conclusion:** No critical or high vulnerabilities were found in the application code. The core mechanisms (login/2FA, sessions, trusted proxy/HTTPS checks, CSRF, upload pipeline, MCP authentication and write tools) are solidly implemented. The gaps found during review were fixed before completion and covered by tests. Remaining risks relate to the deliberately simple architecture (one admin, no encryption at rest, Docker build not executable locally) and the dev tooling.
 
 ---
 
-## 2. Review-Findings und Behebung
+## 2. Review Findings and Remediation
 
-| # | Schwere | Finding | Behebung | Status |
+| # | Severity | Finding | Remediation | Status |
 |---|---|---|---|---|
-| 1 | Medium | **API-Keys überlebten Auth-Reset:** `scripts/reset-auth.mjs` löschte Admin/Sessions, aber nicht `api_keys`. Alte MCP-Keys wären nach erneutem Setup wieder voll gültig gewesen. | `reset-auth.mjs` löscht jetzt zusätzlich `api_keys`; Meldung/Doku angepasst („API keys removed“). | **Behoben** |
-| 2 | Medium | **Step-up in Settings ohne Limit/Replay-Schutz:** Passwort-/TOTP-Bestätigungen für Passwort-, Recovery-, TOTP- und Benutzernamenänderung waren nicht rate-limitiert; TOTP-Replay war dort deaktiviert. | Neues Rate-Limit `stepup` (8 Fehlversuche / 15 min, 15 min Sperre) für alle Step-up-Aktionen inkl. `changeUsername`, `verifySensitive`, `confirmTotpReset`. TOTP-Replay ist für Step-up aktiv; verständliche Meldung bei wiederverwendetem Code. | **Behoben** |
-| 3 | Medium | **Zu offene Dateirechte:** Container-Umgebung `umask 022` und vorbestehende Verzeichnisse konnten `/config`, SQLite/WAL und Backups für andere lokale Benutzer lesbar machen (0700/0600 war nur teilweise wirksam). | `UMASK=077` als Default in Dockerfile/Compose/Entrypoint; Entrypoint setzt `chmod 700` auf Datenverzeichnisse; `ensureDataDirs()` chmoddet bestehende Verzeichnisse; `openDatabase()` setzt DB/WAL/SHM auf `0600`; Pre-Migration-Backups `0600`. | **Behoben** |
-| 4 | Low | **TOTP-Replay nicht vollständig:** (a) Prüfung+Update war nicht atomar (Race), (b) Setup-Bestätigungscode wurde nicht als verbraucht markiert, (c) Step-up erlaubte Replay. | (a) Atomarer `UPDATE … WHERE totp_last_used_step IS NULL OR totp_last_used_step < ?` mit `changes === 1`-Prüfung; (b) Setup speichert den bestätigten Zeitschritt als `totp_last_used_step`; (c) Step-up nutzt standardmäßig Replay-Schutz; `applyPendingTotp` speichert den neuen Schritt. Tests angepasst/erweitert. | **Behoben** |
-| 5 | Low | **MCP konnte unsichtbaren Item-Namen speichern:** Name aus reinen Steuerzeichen passierte Zod (`trim().min(1)`), wurde danach zu `""` bereinigt. | `create_item`/`update_item` bereinigen den Namen vor der Prüfung und lehnen leere Namen mit `isError` ab. | **Behoben** |
-| 6 | Low | **Docker-Healthcheck ignorierte `PORT`/`HOST`:** Bei abweichender Konfiguration wäre der Container dauerhaft „unhealthy“. | Healthcheck liest `PORT`/`HOST` aus der Umgebung (Loopback-Fallback bei `0.0.0.0`/`::`). | **Behoben** |
+| 1 | Medium | **API keys survived auth reset:** `scripts/reset-auth.mjs` deleted admin/sessions but not `api_keys`. Old MCP keys would have been fully valid again after a new setup. | `reset-auth.mjs` now also deletes `api_keys`; message/docs updated ("API keys removed"). | **Fixed** |
+| 2 | Medium | **Step-up in settings without limit/replay protection:** Password/TOTP confirmations for password, recovery, TOTP, and username changes were not rate-limited; TOTP replay was disabled there. | New rate limit `stepup` (8 failed attempts / 15 min, 15 min lockout) for all step-up actions incl. `changeUsername`, `verifySensitive`, `confirmTotpReset`. TOTP replay protection is active for step-up; clear message when a code is reused. | **Fixed** |
+| 3 | Medium | **File permissions too permissive:** Container environment `umask 022` and pre-existing directories could make `/config`, SQLite/WAL, and backups readable by other local users (0700/0600 was only partially effective). | `UMASK=077` as default in Dockerfile/Compose/entrypoint; entrypoint applies `chmod 700` to data directories; `ensureDataDirs()` chmods existing directories; `openDatabase()` sets DB/WAL/SHM to `0600`; pre-migration backups `0600`. | **Fixed** |
+| 4 | Low | **TOTP replay not fully addressed:** (a) check+update was not atomic (race), (b) setup confirmation code was not marked as used, (c) step-up allowed replay. | (a) Atomic `UPDATE … WHERE totp_last_used_step IS NULL OR totp_last_used_step < ?` with `changes === 1` check; (b) setup stores the confirmed time step as `totp_last_used_step`; (c) step-up enables replay protection by default; `applyPendingTotp` stores the new step. Tests adjusted/extended. | **Fixed** |
+| 5 | Low | **MCP could save invisible item names:** A name consisting only of control characters passed Zod (`trim().min(1)`) and was then sanitized to `""`. | `create_item`/`update_item` sanitize the name before validation and reject empty names with `isError`. | **Fixed** |
+| 6 | Low | **Docker healthcheck ignored `PORT`/`HOST`:** With a different configuration, the container would remain permanently "unhealthy". | Healthcheck reads `PORT`/`HOST` from the environment (loopback fallback for `0.0.0.0`/`::`). | **Fixed** |
 
-Zusätzlich im Review geprüfte und ohne Befund bewertete Bereiche: Session-/Challenge-Handling, Dummy-Passwort-Hash, `__Host-`-Cookie, Proxy-IP-Auflösung inkl. Spoofing-Fällen, HTTPS-Zwang, Host-Allowlist, CSRF-Origin-Prüfung, Wrapper-Peer-Header, MCP-Bearer-Auth und Key-Hashing, SQL-Parametrisierung/LIKE-Escaping, CSV-Formel-Injection-Schutz, Upload-Validierung/Re-Encoding, Pfadbildung, CSP/XSS-Sinks.
+Areas also reviewed during the audit and assessed without findings: session/challenge handling, dummy password hash, `__Host-` cookie, proxy IP resolution incl. spoofing cases, HTTPS enforcement, host allowlist, CSRF origin check, wrapper peer header, MCP bearer auth and key hashing, SQL parameterization/LIKE escaping, CSV formula injection protection, upload validation/re-encoding, path construction, CSP/XSS sinks.
 
 ---
 
-## 3. Weitere während der Umsetzung gefundene und behobene Punkte
+## 3. Additional Issues Found and Fixed During Implementation
 
-| Punkt | Beschreibung | Behebung |
+| Issue | Description | Fix |
 |---|---|---|
-| ZIP-Abhängigkeit mit Advisory | `archiver@8` zog über `readdir-glob` ein verwundbares `minimatch` ein (`npm audit --omit=dev`: 3 moderate Findings; in unserer Nutzung nur `archive.file`, kein Glob, dennoch unnötiges Risiko). | ZIP-Streaming auf `fflate` umgestellt (Zero-Dependency, wird auch im Test zum Entpacken genutzt); `archiver` und `@types/archiver` entfernt. Produktions-Audit danach **0 Schwachstellen**. |
-| QR-Foto-Fallback | In Chromium/ZXing schlugen bestimmte QR-Muster (abhängig vom Item-ID-Inhalt/Maske) trotz gültigem QR-Code fehl; außerdem konnte ein laufender Kamera-Start mit der Foto-Verarbeitung kollidieren. | `jsqr` als QR-Decoder vor ZXing ergänzt, mehrere Vorverarbeitungsvarianten (weißes Padding, Binärisierung, Nearest-Neighbor-Upscaling), Kamera-Start per Generation-Counter abbrechbar; reproduzierbarer Fehlerfall getestet. |
-| OTP-Formularvalidierung | `pattern="[0-9]{6}"` in Svelte-Templates wurde als Ausdruck `[0-9]` + `6` gerendert → Browser lehnte gültige 6-stellige Codes ab. | Attribute auf `pattern={'[0-9]{6}'}` umgestellt (Login-OTP, Settings). |
-| Ortsauswahl unvollständig | In `/items/new`, `/items/[id]/edit` und den Filtern der Inventarliste wurden nur Wurzelorte statt aller Baumknoten angeboten (gleicher Bug wie zuvor in `getItemOptions`). | Alle Stellen auf `buildLocationPaths` (flache Pfadliste) umgestellt; Tests decken volle Pfade ab. |
-| CSP-Praxis | SvelteKit/Svelte setzt zur Laufzeit einzelne Inline-Styles; Fontsource bettet ein kleines Font-Subset als `data:`-URL ein. Strikte `style-src 'self'`/`font-src 'self'` blockierten dies in der Konsole. | `style-src 'self' 'unsafe-inline'`, `font-src 'self' data:`; Skripte bleiben strikt hash-basiert (`script-src 'self' 'sha256-…'`, kein `unsafe-inline`/`unsafe-eval`). Prod-Smoke-Test prüft dies. |
-| Zod-Upgrade | MCP-SDK v2 benötigt Zod 4 (Standard JSON Schema); App nutzte Zod 3. | Upgrade auf Zod 4.6.7; Validierung angepasst (`error` statt `errorMap`); alle Tests grün. |
-| Demo-Seed-Pfade | Zwei Demo-Items hatten falsche Lagerort-Pfade (`Box 2` statt `Boxes / Box 2`). | Seed korrigiert; Demo-Daten neu erzeugt. |
+| ZIP dependency with advisory | `archiver@8` pulled in a vulnerable `minimatch` via `readdir-glob` (`npm audit --omit=dev`: 3 moderate findings; in our usage only `archive.file`, no glob, but still an unnecessary risk). | ZIP streaming switched to `fflate` (zero-dependency, also used in tests for unpacking); `archiver` and `@types/archiver` removed. Production audit afterwards **0 vulnerabilities**. |
+| QR photo fallback | In Chromium/ZXing, certain QR patterns (depending on item ID content/mask) failed despite a valid QR code; additionally, an in-progress camera start could collide with photo processing. | `jsqr` added as QR decoder before ZXing, several preprocessing variants (white padding, binarization, nearest-neighbor upscaling), camera start cancellable via generation counter; reproducible failure case tested. |
+| OTP form validation | `pattern="[0-9]{6}"` in Svelte templates was rendered as the expression `[0-9]` + `6` → the browser rejected valid 6-digit codes. | Attributes switched to `pattern={'[0-9]{6}'}` (login OTP, settings). |
+| Location selection incomplete | In `/items/new`, `/items/[id]/edit`, and the inventory list filters, only root locations were offered instead of all tree nodes (same bug as previously in `getItemOptions`). | All places switched to `buildLocationPaths` (flat path list); tests cover full paths. |
+| CSP practice | SvelteKit/Svelte sets individual inline styles at runtime; Fontsource embeds a small font subset as a `data:` URL. Strict `style-src 'self'`/`font-src 'self'` blocked these in the console. | `style-src 'self' 'unsafe-inline'`, `font-src 'self' data:`; scripts remain strictly hash-based (`script-src 'self' 'sha256-…'`, no `unsafe-inline`/`unsafe-eval`). Prod smoke test verifies this. |
+| Zod upgrade | MCP SDK v2 requires Zod 4 (standard JSON Schema); the app used Zod 3. | Upgrade to Zod 4.6.7; validation adjusted (`error` instead of `errorMap`); all tests green. |
+| Demo seed paths | Two demo items had wrong storage location paths (`Box 2` instead of `Boxes / Box 2`). | Seed corrected; demo data regenerated. |
 
 ---
 
-## 4. Funktionale Prüfung (Auszug)
+## 4. Functional Testing (Excerpt)
 
-Der Playwright-E2E-Test durchläuft als Einzelworkflow u. a.:
+The Playwright E2E test runs as a single workflow and covers, among others:
 
-1. Erststart: `/` → `/setup`, Token aus `/config`-Äquivalent, Admin-Konto, TOTP-QR/Secret, Bestätigung, 10 Recovery-Codes, Session, `/setup` danach gesperrt.
-2. Theme-Umschalter inkl. Cookie-Persistenz über Reload.
-3. Ortsbaum: Home, Rack 1, Shelf B, Office anlegen; Umbenennen; Löschschutz (Home mit Unterorten → Fehlermeldung).
-4. Item mit Foto, zwei Ortsfeldern, Seriennummer, Barcode, Notizen anlegen; zweites Foto hochladen; Titelbild wechseln; Bild wurde im Browser tatsächlich geladen.
-5. Komponente „RAM 32GB DDR4“ mit vorbelegtem Parent anlegen; Parent-Ansicht zeigt Komponente; Edit-Form bietet weder Selbst- noch Kind als Parent an.
-6. Suche (inkl. Parent-Treffer für Komponenten), Seriennummernsuche, Ortsfilter (Unterorte), Leerzustand, CSV-Download mit BOM/Spalten/Schutz.
-7. QR-Label-Druckansicht inkl. Offset (23 leere Zellen, Label in letzter Zelle).
-8. Scanner: manueller Barcode-Lookup (Navigation zum Item), unbekannter Code → „Create item with this barcode“ mit Prefill, Foto-Fallback mit generiertem QR-Code (Erfolg auch für das zuvor problematische QR-Muster).
-9. Settings: Kategorie anlegen, Recovery-Codes per Step-up neu erzeugen, **API-Key erzeugen → Key nur einmal sichtbar, MCP `tools/list` mit Bearer-Key (200), MCP ohne Key (401), Reload zeigt Key nicht mehr, Revoke → Key verschwindet, MCP sofort 401**, Export-Links vorhanden.
-10. Logout, geschützter Redirect mit `next`, Login mit Passwort + falschem TOTP (400) + gültigem TOTP (nächster Zeitschritt), Rückkehr zu `/items`.
-11. Mobile-Viewport: Bottom-Navigation sichtbar, Sidebar ausgeblendet, Navigation funktioniert; Manifest und Offline-Seite vorhanden.
+1. First start: `/` → `/setup`, token from the `/config` equivalent, admin account, TOTP QR/secret, confirmation, 10 recovery codes, session, `/setup` locked afterwards.
+2. Theme toggle incl. cookie persistence across reloads.
+3. Location tree: create Home, Rack 1, Shelf B, Office; rename; delete protection (Home with sub-locations → error message).
+4. Create item with photo, two location fields, serial number, barcode, notes; upload second photo; change title image; image was actually loaded in the browser.
+5. Create "RAM 32GB DDR4" component with prefilled parent; parent view shows the component; edit form offers neither itself nor its children as parent.
+6. Search (incl. parent hits for components), serial number search, location filter (sub-locations), empty state, CSV download with BOM/columns/protection.
+7. QR label print view incl. offset (23 empty cells, label in the last cell).
+8. Scanner: manual barcode lookup (navigation to item), unknown code → "Create item with this barcode" with prefill, photo fallback with generated QR code (success also for the previously problematic QR pattern).
+9. Settings: create category, regenerate recovery codes via step-up, **generate API key → key visible only once, MCP `tools/list` with bearer key (200), MCP without key (401), reload no longer shows the key, revoke → key disappears, MCP immediately 401**, export links present.
+10. Logout, protected redirect with `next`, login with password + wrong TOTP (400) + valid TOTP (next time step), return to `/items`.
+11. Mobile viewport: bottom navigation visible, sidebar hidden, navigation works; manifest and offline page present.
 
-Der Produktions-Smoke-Test prüft zusätzlich das Verhalten hinter dem nginx-Proxy (Trusted-Proxy-Header, HTTPS-Zwang, Host-Allowlist, CSRF, MCP-Auth + Schreib-Tools via HTTP, Session-Revoke, direkte Client-Spoofing-Versuche, Loopback-Healthcheck, sauberes Herunterfahren).
+The production smoke test additionally checks behavior behind the nginx proxy (trusted proxy headers, HTTPS enforcement, host allowlist, CSRF, MCP auth + write tools via HTTP, session revoke, direct client spoofing attempts, loopback healthcheck, clean shutdown).
 
-Der MCP-Integrationstest prüft beide Protokoll-Generationen:
-- **2025er-Stateless-Weg:** `initialize` → `tools/list` → `tools/call` (Lesen + Anlegen/Ändern/Löschen von Items und Locations, Fehlerfälle, Komponentenschutz, Zyklusabwehr), Antworten als JSON oder SSE.
-- **Moderner 2026-07-28-Weg:** offizieller `@modelcontextprotocol/client` mit `versionNegotiation: { mode: 'auto' }` → `server/discover`, Era `modern`, `tools/list`, `tools/call`.
+The MCP integration test checks both protocol generations:
+- **2025 stateless path:** `initialize` → `tools/list` → `tools/call` (reading + creating/updating/deleting items and locations, error cases, component protection, cycle prevention), responses as JSON or SSE.
+- **Modern 2026-07-28 path:** official `@modelcontextprotocol/client` with `versionNegotiation: { mode: 'auto' }` → `server/discover`, era `modern`, `tools/list`, `tools/call`.
 
 ---
 
-## 5. Abhängigkeiten & `npm audit`
+## 5. Dependencies & `npm audit`
 
-**Produktionsabhängigkeiten (`npm audit --omit=dev`):**
+**Production dependencies (`npm audit --omit=dev`):**
 
 ```text
 found 0 vulnerabilities
 ```
 
-**Gesamter Baum inkl. Dev-Abhängigkeiten (`npm audit`):** 6 Findings (2 low, 1 moderate, 1 high, 2 critical) – alle im Dev-Tooling:
+**Full tree incl. dev dependencies (`npm audit`):** 6 findings (2 low, 1 moderate, 1 high, 2 critical) – all in dev tooling:
 
-| Paket | Betrifft | Risikobewertung |
+| Package | Affects | Risk assessment |
 |---|---|---|
-| `@sveltejs/kit` 2.70.4 (+ `adapter-node`, `cookie`) | Advisories zu Enhanced-Form-Open-Redirect, Prerender-Cache-Control-XSS, Remote-Functions-Form-DoS, `query.batch` | Kein Update innerhalb 2.x verfügbar (Fix in SvelteKit 3.5.3 = Breaking Major). **Risiko bewertet:** Remote Functions/`query.batch` werden nicht verwendet; einzige prerenderte Seite ist `/offline` ohne Nutzereingaben; Pfade mit `//` werden im Hook mit 400 abgelehnt (Workaround für das Open-Redirect-Advisory); `use:enhance` wird nur auf Login/OTP mit serverseitig validierten Redirect-Zielen (`safeRedirect`) genutzt. Upgrade auf SvelteKit 3 als Folgeschritt einplanen. |
-| `vitest` 3.2.7 (`tinypool`, `@vitest/mocker`) | Prototype-Pollution/RCE-Gadgets und Path-Traversal in Test-Runnern | Reine Entwicklungs-/CI-Werkzeuge, **nicht im Produktions-Image** (`npm prune --omit=dev` im Dockerfile; Runtime enthält kein Vitest). Werden nur mit eigenem, vertrauenswürdigem Testcode ausgeführt. Upgrade auf Vitest 5 (zusammen mit Vite-8-Migration) als Folgeschritt. |
+| `@sveltejs/kit` 2.70.4 (+ `adapter-node`, `cookie`) | Advisories on enhanced form open redirect, prerender cache-control XSS, remote functions form DoS, `query.batch` | No update available within 2.x (fix in SvelteKit 3.5.3 = breaking major). **Risk assessed:** Remote Functions/`query.batch` are not used; the only prerendered page is `/offline` without user input; paths with `//` are rejected with 400 in the hook (workaround for the open redirect advisory); `use:enhance` is only used on login/OTP with server-validated redirect targets (`safeRedirect`). Plan upgrade to SvelteKit 3 as a follow-up step. |
+| `vitest` 3.2.7 (`tinypool`, `@vitest/mocker`) | Prototype pollution/RCE gadgets and path traversal in test runners | Pure development/CI tooling, **not in the production image** (`npm prune --omit=dev` in Dockerfile; runtime contains no Vitest). Only executed with our own trusted test code. Upgrade to Vitest 5 (together with Vite 8 migration) as a follow-up step. |
 
-**Bewertung:** Für das ausgelieferte Produktionsartefakt sind keine bekannten Schwachstellen in Abhängigkeiten offen. Die Dev-Tooling-Findings sind dokumentiert und durch die gewählte Nutzung bzw. Container-Trennung abgemildert; ein Major-Upgrade-Pfad (SvelteKit 3, Vite 8, Vitest 5) ist empfohlen, wurde aber wegen des Breaking-Change-Umfangs nicht mehr kurz vor Abschluss durchgeführt.
-
----
-
-## 6. Abweichungen vom ursprünglichen Plan (`docs/PLAN.md`)
-
-1. **SQLite-Zugriff:** Statt Drizzle ORM wird `better-sqlite3` direkt mit versionierten SQL-Migrationen und Parametern verwendet (weniger Abhängigkeiten/Codegen, vollständig getestet). Tabellenstruktur und Regeln entsprechen dem Plan; Migration 2 ergänzt `api_keys`.
-2. **Sicherheits-Header/CSP:** `style-src 'unsafe-inline'` und `font-src 'self' data:` sind erforderlich (SvelteKit-Runtime-Styles, Fontsource-Inline-Subset); Skripte bleiben hash-basiert ohne `unsafe-inline`/`unsafe-eval`.
-3. **MCP & API-Keys (nachträgliche Erweiterung):** Eingebauter MCP-Server mit **Lese- und Schreibrechten** auf Items/Orte, API-Key-Verwaltung im Admin-Bereich, Doku `docs/MCP.md`. Umsetzung mit offiziellem MCP-SDK v2 (`@modelcontextprotocol/server` 2.5.0), kompatibel mit MCP `2026-07-28` und 2025er-Clients (zustandslos).
-4. **Auth-Reset:** Statt Passwort in-place zurückzusetzen löscht `rack-track-reset-auth` Admin, TOTP, Recovery-Codes, Sessions, Rate-Limits und API-Keys; Inventar bleibt erhalten; Setup wird erneut durchlaufen (neuer Setup-Token via Log/`/setup`).
-5. **ZIP-Export:** `fflate` statt `archiver` (Zero-Dependency, Produktions-Audit sauber).
-6. **QR-Foto-Fallback:** `jsqr` zusätzlich zu ZXing (Robustheit für bestimmte QR-Muster).
-7. **Demo-Werkzeuge:** `RackTrack-Demo.cmd`, `scripts/demo_server.py`, `scripts/seed-demo.mjs`, `scripts/demo_totp.py` für lokale UI-Tests mit Demodaten; nicht für den Produktivbetrieb gedacht (`demo-data/` ist ignoriert).
+**Assessment:** For the shipped production artifact, no known dependency vulnerabilities are open. The dev tooling findings are documented and mitigated by the chosen usage or container separation; a major upgrade path (SvelteKit 3, Vite 8, Vitest 5) is recommended but was not carried out shortly before completion due to the scope of breaking changes.
 
 ---
 
-## 7. Bekannte Grenzen & Restrisiken
+## 6. Deviations from the Original Plan (`docs/PLAN.md`)
 
-- **Docker-Build nicht lokal ausgeführt:** In der Entwicklungsumgebung stand kein Docker-Daemon zur Verfügung. `Dockerfile`, `docker-entrypoint.sh` und `compose.yaml` wurden statisch geprüft; der Produktionsserver (`server.mjs` + Build) wurde nativ unter Windows mit simulierten Proxy-Headern getestet. **Vor Produktivstart auf Unraid:** `docker compose up -d --build`, Healthcheck und Logs prüfen; `npm ci` im Container muss die nativen Module für Linux installieren (Build-Tools sind im Deps-Stage installiert).
-- **Echte Geräte:** Kamera-Live-Scan und PWA-Installation wurden nicht auf realen Android-/iOS-Geräten getestet; Chromium headless deckte Kamera-Fehlerfall, manuelle Eingabe und QR-Foto-Fallback ab. Reale Gerätetests stehen aus.
-- **Keine Verschlüsselung at rest:** SQLite/Fotos/Backups sind nur über Dateirechte/Host-Zugriff geschützt. Backups verschlüsselt/offsite lagern.
-- **Ein Admin, API-Keys mit Vollzugriff aufs Inventar:** Kein Rollen-/Scope-Modell; geleakte Keys erlauben Inventaränderungen (keine Admin-Funktionen). Pro Client eigener Key, sofort widerrufen bei Verdacht.
-- **TOTP-Komfort:** Strenger Replay-Schutz kann nach Login/Setup erfordern, auf den nächsten 30-s-Code zu warten, bevor Step-up-Aktionen genutzt werden.
-- **Dev-Tooling-Advisories:** Siehe Abschnitt 5; Major-Upgrades von SvelteKit/Vitest mittelfristig einplanen.
-- **Persistente Rate-Limits:** SQLite-basiert; bei sehr großen Angriffswellen von vielen IPs wächst die Tabelle kurzzeitig (Aufräumjob entfernt alte Einträge; zusätzlich nginx/Cloudflare-Rate-Limiting empfohlen).
+1. **SQLite access:** Instead of Drizzle ORM, `better-sqlite3` is used directly with versioned SQL migrations and parameters (fewer dependencies/codegen, fully tested). Table structure and rules match the plan; migration 2 adds `api_keys`.
+2. **Security headers/CSP:** `style-src 'unsafe-inline'` and `font-src 'self' data:` are required (SvelteKit runtime styles, Fontsource inline subset); scripts remain hash-based without `unsafe-inline`/`unsafe-eval`.
+3. **MCP & API keys (later extension):** Built-in MCP server with **read and write access** to items/locations, API key management in the admin area, docs `docs/MCP.md`. Implemented with official MCP SDK v2 (`@modelcontextprotocol/server` 2.5.0), compatible with MCP `2026-07-28` and 2025 clients (stateless).
+4. **Auth reset:** Instead of resetting the password in place, `rack-track-reset-auth` deletes admin, TOTP, recovery codes, sessions, rate limits, and API keys; inventory is preserved; setup is run again (new setup token via log/`/setup`).
+5. **ZIP export:** `fflate` instead of `archiver` (zero-dependency, production audit clean).
+6. **QR photo fallback:** `jsqr` in addition to ZXing (robustness for certain QR patterns).
+7. **Demo tools:** `RackTrack-Demo.cmd`, `scripts/demo_server.py`, `scripts/seed-demo.mjs`, `scripts/demo_totp.py` for local UI tests with demo data; not intended for production use (`demo-data/` is ignored).
 
 ---
 
-## 8. Empfohlene nächste Schritte
+## 7. Known Limits & Residual Risks
 
-1. Container auf Unraid bauen, Healthcheck/Logs prüfen, Setup mit echtem TOTP durchführen.
-2. HTTPS-Pfad über Cloudflare → nginx testen (Redirects, Header, HSTS, großer ZIP-Export).
-3. MCP-Client (Claude/VS Code/Cursor) mit einem frisch erzeugten Key anbinden und Schreib-Tools in einer Testkopie verifizieren; Key anschließend bei Bedarf rotieren.
-4. Backup- und Restore-Probe mit gestopptem Container durchführen.
-5. Mittelfristig Upgrade auf SvelteKit 3 / Vite 8 / Vitest 5 sowie Kamera-Tests auf realen Mobilgeräten.
+- **Docker build not run locally:** No Docker daemon was available in the development environment. `Dockerfile`, `docker-entrypoint.sh`, and `compose.yaml` were statically reviewed; the production server (`server.mjs` + build) was tested natively on Windows with simulated proxy headers. **Before going live on Unraid:** run `docker compose up -d --build`, check healthcheck and logs; `npm ci` uses the prebuilt Linux binaries of the native modules (install scripts are disabled via `.npmrc`, so no compiler toolchain is needed in the deps stage).
+- **Real devices:** Camera live scan and PWA installation were not tested on real Android/iOS devices; headless Chromium covered the camera error case, manual input, and QR photo fallback. Real-device tests are pending.
+- **No encryption at rest:** SQLite/photos/backups are protected only via file permissions/host access. Store backups encrypted/offsite.
+- **One admin, API keys with full inventory access:** No role/scope model; leaked keys allow inventory changes (no admin functions). Use a separate key per client, revoke immediately on suspicion.
+- **TOTP convenience:** Strict replay protection may require waiting for the next 30-second code after login/setup before using step-up actions.
+- **Dev tooling advisories:** See Section 5; plan major upgrades of SvelteKit/Vitest in the medium term.
+- **Persistent rate limits:** SQLite-based; with very large attack waves from many IPs the table grows temporarily (cleanup job removes old entries; nginx/Cloudflare rate limiting is additionally recommended).
+
+---
+
+## 8. Recommended Next Steps
+
+1. Build the container on Unraid, check healthcheck/logs, run setup with a real TOTP.
+2. Test the HTTPS path via Cloudflare → nginx (redirects, headers, HSTS, large ZIP export).
+3. Connect an MCP client (Claude/VS Code/Cursor) with a freshly generated key and verify the write tools on a test copy; rotate the key afterwards if needed.
+4. Perform a backup and restore drill with the container stopped.
+5. In the medium term, upgrade to SvelteKit 3 / Vite 8 / Vitest 5 and run camera tests on real mobile devices.
+
+---
+
+## 9. Addendum – December 26, 2026 (Public Release Preparation)
+
+- **English-only documentation:** `README.md` and all files under `docs/` were translated to English; the application UI, code comments, scripts and tests were already English. German umlauts remain only in unit-test fixtures that verify Unicode search normalization and in demo item names where they are legitimate product/data values.
+- **Public-release private-data audit:** Working tree and complete Git history were scanned for the real domain, proxy/LAN IPs, API keys, hardware serial numbers, local filesystem paths, author e-mail, private keys and `.env` files. **No private data was found in tracked files or history.** `.env`, `deploy/local/`, `demo-data/`, `shots/`, local test output and `node_modules/` remain untracked/ignored. Git commits use the public GitHub noreply identity.
+- **Screenshots:** All README screenshots were rendered from the synthetic local demo dataset using Playwright/Chromium (`dashboard-dark`, `inventory`, `item-detail`, `qr-labels`, `locations`, `mcp-settings`, `dashboard-light`, `mobile-dashboard`). No live/production inventory data was used. PNGs carry no EXIF/XMP/ICC metadata and contain no private strings.
+- **Supply-chain hardening:** Added `.npmrc` with `ignore-scripts=true`; native modules (`better-sqlite3`, `sharp`, `@node-rs/argon2`) and `esbuild` use bundled prebuilt platform binaries. Verified `npm install` / `npm ci --ignore-scripts` and the production build work without compiling from source. The Docker dependency stage now copies `.npmrc` and no longer installs Python/make/g++.
+- **UI fix:** Custom component classes in `src/app.css` moved into `@layer components` so Tailwind utility classes correctly override them. This fixes the mobile "Add" button being visible on desktop and the icon overlapping placeholder text in icon-prefixed inputs; screenshots were regenerated afterwards.
+- **Final verification after these changes:** `svelte-check` 0 errors/0 warnings; **45 Vitest tests passed** (8 files); production build successful; **17-check production smoke test passed**; **Playwright E2E workflow passed**; `npm audit --omit=dev` reports **0 vulnerabilities** (dev-only advisories unchanged: 6 findings, see Section 5).

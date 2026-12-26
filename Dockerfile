@@ -2,11 +2,8 @@
 
 FROM node:24.24.0-bookworm-slim AS deps
 WORKDIR /app
-# Build tools only in the dependency stage, in case a native module has no prebuilt binary.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends python3 make g++ \
- && rm -rf /var/lib/apt/lists/*
-COPY package.json package-lock.json ./
+# Dependencies ship prebuilt platform binaries; .npmrc disables install scripts.
+COPY package.json package-lock.json .npmrc ./
 RUN npm ci --no-audit --no-fund
 
 FROM node:24.24.0-bookworm-slim AS build

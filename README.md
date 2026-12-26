@@ -1,131 +1,257 @@
+<div align="center">
+
+<img src="static/icons/icon.svg" width="88" height="88" alt="RackTrack logo" />
+
 # RackTrack
 
-Self-hosted hardware inventory for Unraid – simple, secure, mobile-friendly. Know what you own, where it is in use, and where it is stored.
+**Self-hosted hardware inventory for Unraid — simple, secure, mobile-ready.**
 
-- **Ein Container:** SvelteKit + Node 24, SQLite, Fotos unter `/config` – kein separater DB-Container.
-- **Sicher:** Ein Admin-Konto, Passwort (Argon2id) + TOTP + Recovery-Codes, HTTPS-Zwang, Trusted-Proxy-Auswertung, strikte CSP, sichere Uploads.
-- **Praxisnah:** Inventar mit zwei Ortsfeldern (Einsatz-/Lagerort) und optionalem Ortsbaum, Komponenten-Hierarchie, Suche/Filter, Fotos mit Titelbild, Barcode-/QR-Scanner mit Foto-Fallback, QR-Etiketten zum Drucken, Export als CSV/JSON/ZIP, installierbare PWA, Dark/Light-Theme.
-- **MCP inklusive:** Eingebauter MCP-Server (`/mcp`) mit **Lese- und Schreibzugriff** auf Inventar und Orte, freigeschaltet über API-Keys im Admin-Konto (erzeugen, einmal anzeigen, widerrufen). Details: [`docs/MCP.md`](docs/MCP.md).
-- **Sprache:** Oberfläche auf Englisch; Dokumentation auf Deutsch.
+[![SvelteKit](https://img.shields.io/badge/SvelteKit-2-FF3E00?logo=svelte&logoColor=white)](https://kit.svelte.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-24-5FA04E?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![SQLite](https://img.shields.io/badge/SQLite-3-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
+[![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)](Dockerfile)
+[![MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP-2DD4BF)](docs/MCP.md)
 
-## Dokumentation
+**Know what you own. Know where it is in use. Know where it is stored.**
 
-| Datei | Inhalt |
-|---|---|
-| [`docs/MCP.md`](docs/MCP.md) | MCP-Server, API-Key-Verwaltung, Tools, Client-Konfiguration, curl-Beispiele, Sicherheit |
-| [`docs/DEPLOY_UNRAID.md`](docs/DEPLOY_UNRAID.md) | Schritt-für-Schritt-Deployment auf Unraid inkl. nginx, Cloudflare, Backup, Updates, Auth-Reset |
-| [`docs/SECURITY.md`](docs/SECURITY.md) | Sicherheitsarchitektur, Trusted Proxies, Header/CSP, Uploads, MCP, Datenschutzgrenzen |
-| [`docs/AUDIT.md`](docs/AUDIT.md) | Internes Sicherheits- & Qualitätsaudit mit Testergebnissen und bekannten Grenzen |
-| [`docs/PLAN.md`](docs/PLAN.md) | Ursprünglicher MVP-Plan (Entscheidungen, Datenmodell, Abnahmekriterien) |
-| [`deploy/nginx/`](deploy/nginx/) | nginx-Beispielkonfiguration + Cloudflare-Real-IP-Liste |
+</div>
 
-## Schnellstart (Entwicklung)
+![RackTrack dashboard in dark mode](docs/screenshots/dashboard-dark.png)
 
-Voraussetzungen: Node.js 24 (npm 11), optional Docker für den Container-Betrieb.
+RackTrack is a self-hosted hardware inventory for people who want to keep track of their own IT gear without a heavyweight asset-management system. It runs as **one small Docker container** on Unraid, stores everything in **SQLite** under `/config`, and works as an installable **PWA** on desktop and mobile.
+
+It is built for a single admin account, protected by **password + TOTP + recovery codes**, and designed to sit behind an existing **nginx / Cloudflare** reverse proxy with strict proxy trust and HTTPS enforcement. An integrated **MCP server** lets AI assistants read and write the inventory via revocable API keys.
+
+---
+
+## Highlights
+
+- **Inventory that fits real home labs** — items with category, status, manufacturer/model, serial number, barcode, notes, **separate usage and storage locations**, optional location tree and simple component hierarchy (e.g. RAM installed in a server).
+- **Photos built in** — up to 8 photos per item with a cover image, camera capture on mobile, server-side WebP re-encoding and metadata stripping (including GPS).
+- **Barcode & QR scanning** — native `BarcodeDetector` where available, ZXing fallback for live scanning, `jsQR`/ZXing photo fallback, and manual entry. Scans can find items, fill the barcode field, or create a new item with the scanned code.
+- **Printable QR labels** — simple A4 sheet (3 × 8 labels) with QR code, name and item ID; scanning a label opens the item after sign-in.
+- **Search, filters, exports** — full-text search across item fields, category, locations and parent names; filters for status, category, usage/storage location (including sub-locations); CSV (filtered) and JSON/ZIP export (including photos).
+- **MCP server with read & write access** — expose your inventory to Claude, VS Code, Cursor or any MCP-capable client. API keys are created and revoked in the admin UI; only hashes are stored.
+- **Security by default** — single admin, Argon2id passwords, TOTP with replay protection, hashed session tokens, rate limiting, CSRF/origin checks, strict CSP with hash-only scripts, trusted-proxy-aware client IP resolution and HTTPS-only production mode.
+- **No external runtime dependencies** — no CDNs, analytics, telemetry or third-party requests; fonts, icons, QR generation and barcode decoding are bundled locally.
+- **English UI**, dark theme by default with a light theme toggle, responsive desktop and mobile layouts, installable PWA with offline fallback page.
+
+---
+
+## Screenshots
+
+*Screenshots are taken from the bundled synthetic demo dataset — no real inventory data.*
+
+| Inventory | Item details |
+|:---:|:---:|
+| [![Inventory list with search and filters](docs/screenshots/inventory.png)](docs/screenshots/inventory.png) | [![Item detail page with photos and locations](docs/screenshots/item-detail.png)](docs/screenshots/item-detail.png) |
+| **QR labels** | **Locations** |
+| [![Printable A4 QR label sheet](docs/screenshots/qr-labels.png)](docs/screenshots/qr-labels.png) | [![Optional location tree](docs/screenshots/locations.png)](docs/screenshots/locations.png) |
+| **MCP & API keys** | **Light theme** |
+| [![MCP access and API key management in Settings](docs/screenshots/mcp-settings.png)](docs/screenshots/mcp-settings.png) | [![Dashboard in light theme](docs/screenshots/dashboard-light.png)](docs/screenshots/dashboard-light.png) |
+| **Mobile dashboard** | |
+| [![Mobile dashboard with bottom navigation](docs/screenshots/mobile-dashboard.png)](docs/screenshots/mobile-dashboard.png) | |
+
+---
+
+## Quick start (Docker)
+
+Requirements: Docker + Docker Compose, a TLS-terminating reverse proxy (nginx is assumed in the docs) and a hostname pointing to your proxy. RackTrack itself can run on Unraid or any Linux Docker host.
+
+```bash
+git clone https://github.com/BenGhosti/rack-track.git
+cd rack-track
+cp .env.example .env
+# edit .env: PUBLIC_ORIGIN, TRUSTED_PROXIES, RACK_TRACK_BIND_IP, ...
+docker compose up -d --build
+docker compose logs --tail=40 rack-track
+```
+
+On first start, RackTrack prints a one-time **setup token** to the container log (also stored in `/config/setup-token`). Open `https://<your-domain>/setup`, enter the token, create the admin account, scan the TOTP QR code and save the recovery codes. The token is deleted after setup and `/setup` is locked.
+
+The container runs with Unraid defaults: `PUID=99`, `PGID=100`, `UMASK=077`, data under `/mnt/user/appdata/rack-track` → `/config`. It serves plain HTTP on port 3000 and is intended to be reachable **only via your reverse proxy**; in production RackTrack rejects direct HTTP requests, enforces HTTPS via `X-Forwarded-Proto`, trusts only the configured proxy IPs and validates the public host.
+
+For a complete Unraid walkthrough (nginx, Cloudflare Origin Certificate / Full strict, firewall, backups, updates, auth reset) see [`docs/DEPLOY_UNRAID.md`](docs/DEPLOY_UNRAID.md). Ready-to-adapt nginx files are in [`deploy/nginx/`](deploy/nginx/).
+
+### Environment variables
+
+| Variable | Required | Description |
+|---|---|---|
+| `PUBLIC_ORIGIN` | yes (prod) | Public HTTPS URL, e.g. `https://rack.example.com` (no trailing slash/path) |
+| `TRUSTED_PROXIES` | yes (prod) | Comma-separated IPs/CIDRs of trusted reverse proxies, e.g. `192.168.1.10/32` |
+| `CLIENT_IP_HEADER` | no | `x-real-ip` (default), `cf-connecting-ip` or `x-forwarded-for`; honored only from trusted proxies |
+| `DATA_DIR` | no | Default `/config` inside the container |
+| `PORT` / `HOST` | no | Default `3000` / `0.0.0.0` (host port mapping handled by Compose) |
+| `PUID` / `PGID` / `UMASK` | no | Default `99` / `100` / `077` |
+| `TZ` | no | Timezone for logs/container, e.g. `Europe/Berlin` |
+
+Production must run via `docker compose` / `node server.mjs` (the wrapper captures the real socket peer IP and overwrites the internal peer header, so forwarding headers cannot be spoofed). `BODY_SIZE_LIMIT=40M` and `NODE_ENV=production` are set by the container image.
+
+---
+
+## Local development
+
+Requirements: **Node.js 24** (npm 11). No compiler toolchain is needed: native modules ship prebuilt platform binaries, and install scripts are disabled via [`.npmrc`](.npmrc).
 
 ```bash
 npm install
-npm run dev          # http://localhost:5173 (HTTP nur im Dev-Modus)
+npm run dev          # http://localhost:5173 (plain HTTP is allowed in dev mode)
 ```
 
-Beim ersten Start steht der Setup-Token im Terminal und unter `data/setup-token`. Danach `/setup` öffnen und Admin + TOTP + Recovery-Codes einrichten.
+On first start, the setup token is printed to the terminal and stored under `data/setup-token`. After setup, sign in with password + TOTP.
 
-Nützliche Befehle:
+| Script | Purpose |
+|---|---|
+| `npm run dev` | Vite dev server on `http://localhost:5173` |
+| `npm run check` | `svelte-kit sync` + `svelte-check` (TypeScript/Svelte diagnostics) |
+| `npm test` | Unit & integration tests (Vitest) |
+| `npm run test:e2e` | Playwright end-to-end workflow (Chromium required: `npx playwright install chromium`) |
+| `npm run build` | Production build into `build/` |
+| `npm start` | Production server (`server.mjs`; requires `NODE_ENV=production`, `PUBLIC_ORIGIN`, `TRUSTED_PROXIES`) |
+| `npm run smoke:prod` | Production smoke test against `build/` + `server.mjs` (17 checks incl. MCP) |
+
+### Local demo mode
+
+For testing the UI without Docker or a reverse proxy:
 
 ```bash
-npm run check        # svelte-kit sync + svelte-check (TypeScript/Svelte)
-npm test             # Unit- & Integrationstests (Vitest)
-npm run test:e2e     # Playwright-End-to-End-Test (Chromium wird benötigt)
-npm run build        # Produktions-Build nach build/
-npm start            # Produktionsserver (benötigt NODE_ENV, PUBLIC_ORIGIN, TRUSTED_PROXIES)
-npm run smoke:prod   # Produktions-Smoke-Test gegen server.mjs inkl. Setup, Login, MCP, Export
+npm install
+npm run build
+RackTrack-Demo.cmd             # Windows: double-click
+python scripts/demo_server.py  # cross-platform; options: --port 3000 --no-open
 ```
 
-### Lokale Demo mit Demodaten (nur Windows/Linux-Entwicklung)
+The first run seeds a **synthetic demo dataset** (14 items, 10 locations, generated product images, components, barcodes) into `demo-data/` (git-ignored) and starts a local-only server on `http://localhost:3000`. Login credentials and TOTP secret are written to `demo-data/demo-login.txt` / `demo-login.json`; print the current TOTP code with `python scripts/demo_totp.py`. Delete `demo-data/` to reset the demo. This mode is for local UI testing only, listens on `127.0.0.1` and must **not** be used in production.
 
-Für UI-Tests ohne Docker/nginx gibt es einen lokalen Demo-Modus mit echtem HTTP auf `localhost`:
+---
 
-```bash
-RackTrack-Demo.cmd            # Windows: doppelklicken
-python scripts/demo_server.py  # plattformübergreifend, --port 3000 --no-open
+## MCP server (AI access)
+
+RackTrack ships a **Model Context Protocol** server at `https://<your-domain>/mcp` (Streamable HTTP, stateless). It supports the `2026-07-28` protocol revision (`server/discover`) and 2025-era clients (`initialize`) from the same endpoint.
+
+1. Sign in as admin → **Settings → MCP & API keys** → generate a key (e.g. `Claude Desktop`). The full `rtk_…` key is shown **once**; only its SHA-256 hash is stored.
+2. Add the endpoint and bearer token to your MCP client:
+
+```json
+{
+  "mcpServers": {
+    "racktrack": {
+      "type": "http",
+      "url": "https://rack.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer rtk_YOUR_API_KEY"
+      }
+    }
+  }
+}
 ```
 
-Beim ersten Start werden 14 Demo-Gegenstände, 10 Orte, Fotos, Komponenten, Barcodes und ein Admin-Konto angelegt (`demo-data/`, nicht in Git). Login-Daten und TOTP-Secret stehen in `demo-data/demo-login.txt` / `demo-login.json`; den aktuellen TOTP-Code liefert `python scripts/demo_totp.py`. Der Demo-Modus lauscht nur auf `127.0.0.1` und ist **nicht** für den Produktivbetrieb gedacht. `demo-data/` löschen setzt die Demo zurück.
+**Tools** (API keys grant read/write access to items and locations — not to admin settings, sessions, password/TOTP, key management or categories):
 
-## Produktionsbetrieb (Unraid)
+| Read | Write |
+|---|---|
+| `get_inventory_overview` | `create_item` |
+| `search_items` | `update_item` |
+| `get_item` | `delete_item` |
+| `find_by_code` | `create_location` |
+| `list_locations` | |
 
-Kurzfassung – Details in [`docs/DEPLOY_UNRAID.md`](docs/DEPLOY_UNRAID.md):
+Keys can be revoked immediately at any time; auth reset removes all keys. Full reference, curl examples and client setup: [`docs/MCP.md`](docs/MCP.md).
 
-1. Repo auf Unraid klonen, `.env` aus `.env.example` anlegen (`PUBLIC_ORIGIN`, `TRUSTED_PROXIES` = nginx-LAN-IP, `RACK_TRACK_BIND_IP` = Unraid-LAN-IP).
-2. nginx auf eigener LAN-IP mit `deploy/nginx/rack-track.conf` + `cloudflare-real-ip.conf` einrichten; nur nginx darf Port 3000 erreichen.
-3. `docker compose up -d --build`
-4. Setup-Token aus `docker compose logs rack-track` holen, `https://<domain>/setup` öffnen und Admin + TOTP einrichten.
-5. Backup: `/mnt/user/appdata/rack-track` (→ `/config`) über Unraid `appdata.backup` bzw. bei gestopptem Container sichern; zusätzlich JSON/ZIP-Export in der App.
+---
 
-Der Container läuft standardmäßig mit `PUID=99`, `PGID=100`, `UMASK=077`; der Node-Prozess läuft unprivilegiert als `99:100`, Daten liegen ausschließlich unter `/config` (`db/racktrack.sqlite`, `uploads/`, `backups/`, `setup-token`).
+## Security overview
 
-## Konfiguration (Produktion)
+- **Single admin, no registration.** First-run setup requires a one-time token from the container log; `/setup` is permanently locked afterwards.
+- **Authentication:** Argon2id password hashes (min. 12 chars), TOTP (RFC 6238, ±1 step, atomic replay protection including the setup-confirmation step), 10 single-use recovery codes (Argon2id-hashed), two-step login with short-lived hashed challenge.
+- **Sessions:** 256-bit random tokens stored hashed; `__Host-racktrack_session` cookie (`HttpOnly`, `Secure`, `SameSite=Lax`) in production; 30-day rolling expiry; logout and revocation are immediate.
+- **Rate limiting:** persistent SQLite-backed limits for login, OTP, setup and Settings step-up actions (plus per-challenge attempt limits).
+- **Reverse proxy trust:** forwarding headers (`X-Real-IP`, `CF-Connecting-IP`, `X-Forwarded-For`) are ignored unless the socket peer is in `TRUSTED_PROXIES`; `X-Forwarded-Proto: https` from a trusted proxy is required for HTTPS; direct HTTP is redirected to `PUBLIC_ORIGIN`; only the public host is accepted; protocol-relative paths (`//…`) are rejected.
+- **HTTP hardening:** CSP with hash-only scripts (no `unsafe-inline`/`unsafe-eval` for scripts), `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `COOP`, `X-Robots-Tag: noindex`, no-store for dynamic responses; HSTS at nginx.
+- **CSRF:** origin/referer validation for all state-changing cookie-authenticated requests; `/mcp` uses bearer API keys only (no cookies).
+- **Uploads:** authenticated only, max 12 MB / photo and 8 photos per item, format and pixel checks, sharp re-encode to WebP (strips EXIF/GPS), UUID filenames, served only through an authenticated image endpoint.
+- **Data at rest:** SQLite, photos and backups live under `/config` with owner-only permissions (`99:100`, directories 0700, files 0600). They are **not encrypted at rest** — protect the NAS and your backups accordingly.
+- **Audit:** [`docs/AUDIT.md`](docs/AUDIT.md) documents the internal audit, six review findings (all fixed), the production smoke test, dependency audit and remaining risks. The full detail is in [`docs/SECURITY.md`](docs/SECURITY.md).
 
-| Variable | Pflicht | Beschreibung |
-|---|---|---|
-| `PUBLIC_ORIGIN` | ja | Öffentliche URL, z. B. `https://rack.example.com` (HTTPS-Zwang) |
-| `TRUSTED_PROXIES` | ja | Komma-getrennte IPs/CIDRs der vertrauenswürdigen Proxys (nginx-LAN-IP/32) |
-| `CLIENT_IP_HEADER` | nein | `x-real-ip` (Default), `cf-connecting-ip` oder `x-forwarded-for`; nur von Trusted Proxies ausgewertet |
-| `DATA_DIR` | nein | Standard `/config` im Container |
-| `PORT` / `HOST` | nein | Standard `3000` / `0.0.0.0` (nur intern im Docker-Netz/Portmapping) |
-| `PUID` / `PGID` / `UMASK` | nein | Unraid-Standard `99` / `100` / `077` |
-| `TZ` | nein | Zeitzone für Logs/Container, z. B. `Europe/Berlin` |
+---
 
-Im Container werden `BODY_SIZE_LIMIT=40M` (Foto-Uploads) und `NODE_ENV=production` gesetzt. Der Server darf in Produktion **nur** über `node server.mjs` (Docker-CMD) gestartet werden; der Wrapper erzwingt die echte Socket-Peer-IP und verhindert Header-Spoofing.
+## Backup, updates & auth reset
 
-## API-Keys & MCP
-
-- Im Admin-Bereich unter **Settings → MCP & API keys** lassen sich bis zu 10 aktive Keys erzeugen und sofort widerrufen. Der volle Key (`rtk_…`) wird nur einmal angezeigt; gespeichert wird nur sein SHA-256-Hash.
-- Der MCP-Endpunkt ist `https://<domain>/mcp` (Streamable HTTP, zustandslos, MCP `2026-07-28` und 2025er-Clients) und akzeptiert `Authorization: Bearer rtk_…`.
-- **Rechte:** Inventar und Orte lesen **und schreiben** (`search_items`, `get_item`, `find_by_code`, `get_inventory_overview`, `list_locations`, `create_item`, `update_item`, `delete_item`, `create_location`). Keine Admin-/Key-/Session-/Kategorieverwaltung, kein Foto-Upload.
-- Vollständige Doku mit Client-Beispielen: [`docs/MCP.md`](docs/MCP.md).
-
-## Sicherheit auf einen Blick
-
-- Ein Admin, keine Registrierung; Setup nur mit Einmal-Token (Log + `/config/setup-token`, wird nach Setup gelöscht).
-- Argon2id-Passwort-Hashes, TOTP (RFC 6238, ±1 Schritt, atomarer Replay-Schutz inkl. Setup-Code), 10 einmalige Recovery-Codes (Argon2id-Hashes).
-- Opake Session-Tokens (nur SHA-256-Hash in DB), `__Host-`-Cookie, `HttpOnly`, `Secure`, `SameSite=Lax`, 30 Tage rollierend.
-- Login-, OTP-, Setup- und Step-up-Aktionen sind persistent rate-limitiert (SQLite).
-- `/mcp` nutzt ausschließlich Bearer-API-Keys (keine Cookies, kein CSRF-Risiko); Keys werden beim Auth-Reset mitgelöscht.
-- HTTPS-Zwang + Host-Allowlist + Trusted-Proxy-Auswertung; direkte HTTP-Aufrufe werden auf `PUBLIC_ORIGIN` umgeleitet.
-- CSP mit Hash-basierten Skripten (kein `unsafe-inline`/`unsafe-eval` für Skripte); Style-Inline ist für SvelteKit-Runtime-Helfer erlaubt, Fonts erlauben gebündelte `data:`-Subsets.
-- Uploads: max. 12 MB/Foto, max. 8 Fotos/Item, Format-/Pixel-Prüfung, Re-Encode via `sharp` zu WebP (entfernt EXIF/GPS), Zufallsdateinamen, Auslieferung nur authentifiziert.
-- Keine externen Requests/CDNs/Telemetrie zur Laufzeit. Details und Grenzen: [`docs/SECURITY.md`](docs/SECURITY.md).
-
-## Auth-Reset (Passwort/TOTP/API-Keys vergessen oder kompromittiert)
+- **Full backup:** stop the container and back up `/mnt/user/appdata/rack-track` (or use Unraid `appdata.backup`), or use the in-app export: **Settings → Export & backup** (JSON, ZIP incl. photos, CSV).
+- **Migrations:** applied automatically on startup; a consistent DB snapshot is created under `/config/backups/pre-migration-*.sqlite` before pending migrations (last 3 kept).
+- **Updates:** `git pull && docker compose up -d --build`.
+- **Lost password / TOTP / recovery codes:**
 
 ```bash
 docker compose exec rack-track rack-track-reset-auth
-docker compose logs --tail=30 rack-track   # neuer Setup-Token
+docker compose logs --tail=30 rack-track   # new setup token
 ```
 
-Der Befehl entfernt Admin-Konto, TOTP, Recovery-Codes, Sessions, Rate-Limits und **alle API-Keys**; Inventar, Orte, Kategorien und Fotos bleiben erhalten. Danach `/setup` erneut durchlaufen. (In der Demo: `DATA_DIR=demo-data node scripts/reset-auth.mjs` und Demo-Server neu starten.)
+This removes the admin account, TOTP, recovery codes, sessions, challenges, rate limits and **all API keys**; inventory, locations, categories and photos are preserved. Then complete `/setup` again.
 
-## Projektstruktur (Auszug)
+---
 
+## Testing & quality
+
+```bash
+npm run check        # 0 errors / 0 warnings
+npm test             # 45 unit & integration tests in 8 files
+npm run test:e2e     # full Playwright workflow (setup, CRUD, photos, scan, labels, MCP, login, mobile)
+npm run smoke:prod   # 17 production checks against server.mjs with simulated proxy headers
+npm audit --omit=dev # 0 vulnerabilities in production dependencies
 ```
+
+The E2E workflow covers first-run setup, theme persistence, location tree, items with photos and cover selection, component hierarchy, search/filters, CSV download, QR labels, manual scanning + QR photo fallback, Settings (categories, recovery codes, API key generation/use/revoke), logout/two-step login and mobile navigation. A separate integration test exercises both the 2025-era stateless MCP flow and the modern `2026-07-28` flow through the official MCP client.
+
+See [`docs/AUDIT.md`](docs/AUDIT.md) for the full audit report, including dev-tooling advisories that do not ship in the production image.
+
+---
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [`docs/MCP.md`](docs/MCP.md) | MCP server, API key lifecycle, tools, client configuration, curl examples, security notes |
+| [`docs/DEPLOY_UNRAID.md`](docs/DEPLOY_UNRAID.md) | Step-by-step Unraid deployment: nginx, Cloudflare, firewall, backups, updates, auth reset |
+| [`docs/SECURITY.md`](docs/SECURITY.md) | Security architecture, trust boundaries, headers/CSP, uploads, MCP, privacy limits |
+| [`docs/AUDIT.md`](docs/AUDIT.md) | Internal security & quality audit, fixed findings, test results, known limits |
+| [`docs/PLAN.md`](docs/PLAN.md) | Original MVP plan (decisions, data model, acceptance criteria) |
+| [`deploy/nginx/`](deploy/nginx/) | nginx example config + Cloudflare real-IP list |
+
+---
+
+## Project structure
+
+```text
 src/
-  hooks.server.ts          Auth-Gating, HTTPS/Host/CSRF, Security-Header, Theme-Injection
-  lib/server/              DB-Migrationen, Auth, API-Keys, MCP, Items, Orte, Bilder, Export, Proxy, Config
-  lib/components/          ItemForm, ScannerPanel, StatusBadge, ItemThumb, …
+  hooks.server.ts            auth gating, HTTPS/host/CSRF checks, security headers, theme injection
+  lib/server/                config, SQLite migrations, auth, API keys, MCP, items, locations, images, export, proxy
+  lib/components/            ItemForm, ScannerPanel, StatusBadge, ItemThumb, ScannerDialog
   routes/
-    (auth)/                /setup, /login, /login/otp
-    (app)/                 Dashboard, /items, /locations, /scan, /labels/print, /settings
-    api/                   /api/setup/*, /api/scan, /api/images/[id], /api/export, /api/health
-    mcp/                   MCP Streamable-HTTP-Endpunkt (POST)
-server.mjs                 Produktions-Wrapper (Socket-Peer-IP, Shutdown)
-Dockerfile, docker-entrypoint.sh, compose.yaml, .env.example
-deploy/nginx/              nginx-Konfiguration + Cloudflare-Real-IP
-scripts/                   reset-auth, Demo-Seed/Server/TOTP, Smoke-Test
-tests/                     unit/, integration/, e2e/
-docs/                      MCP, DEPLOY_UNRAID, SECURITY, AUDIT, PLAN
+    (auth)/                  /setup, /login, /login/otp
+    (app)/                   dashboard, /items, /locations, /scan, /labels/print, /settings
+    api/                     /api/setup/*, /api/scan, /api/images/[id], /api/export, /api/health
+    mcp/                     MCP Streamable HTTP endpoint (POST)
+server.mjs                   production wrapper (socket peer IP, graceful shutdown)
+Dockerfile, docker-entrypoint.sh, compose.yaml, .env.example, .npmrc
+deploy/nginx/                nginx example + Cloudflare real-IP ranges
+scripts/                     reset-auth, demo server/seed/TOTP, smoke test, icon generator
+tests/                       unit/, integration/, e2e/
+docs/                        MCP, DEPLOY_UNRAID, SECURITY, AUDIT, PLAN, screenshots/
 ```
 
-## Lizenz / Nutzung
+---
 
-Privates Projekt für den eigenen Gebrauch. Keine Gewährleistung; vor Produktivnutzung eigenes Backup-Konzept und die Hinweise in [`docs/AUDIT.md`](docs/AUDIT.md) beachten.
+## Design notes & limitations
+
+- Built for a **single admin** and a personal/small-lab inventory; no roles, lending workflow, custom statuses or offline inventory cache.
+- SQLite + one app container keep backups and operation simple; this is not designed for horizontal scaling.
+- API keys carry **read/write inventory access** (not admin access); use one key per client and revoke keys that are no longer needed.
+- Photos and database are not encrypted at rest; use host-level protection and encrypted backups if needed.
+- Camera scanning depends on browser support (`BarcodeDetector`, ZXing and jsQR fallbacks are included; photo capture and manual entry always work). Real-device testing on Android/iOS is recommended before relying on it in the field.
+- Docker builds are documented and smoke-tested natively; verify `docker compose up -d --build` and the healthcheck on your own host.
+
+## License
+
+No license has been chosen yet. Until a license is added, the source is published for viewing and reference only (all rights reserved).

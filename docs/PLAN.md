@@ -1,285 +1,285 @@
-# RackTrack – MVP-Plan
+# RackTrack – MVP Plan
 
-**Status:** Umgesetzt – Abweichungen und Audit-Ergebnisse siehe [`AUDIT.md`](AUDIT.md)  
-**Repo:** `BenGhosti/rack-track` (privat)  
-**Ziel:** Selbst gehostete Hardware-Inventar-Webapp für einen einzelnen Admin, gebaut für Unraid, erreichbar über Cloudflare → nginx → App, als installierbare PWA auf Handy und Desktop.
+**Status:** Implemented – see [AUDIT.md](AUDIT.md) for deviations and audit results  
+**Repo:** `BenGhosti/rack-track`  
+**Goal:** Self-hosted hardware inventory web app for a single admin, built for Unraid, reachable via Cloudflare → nginx → app, as an installable PWA on mobile and desktop.
 
 ---
 
-## 1. Produktidee & Prinzipien
+## 1. Product Idea & Principles
 
-RackTrack beantwortet drei Fragen: **Was habe ich? Wo ist es im Einsatz? Wo wird es gelagert?**
+RackTrack answers three questions: **What do I have? Where is it in use? Where is it stored?**
 
-- **Simpel:** Ein Admin, ein Container, keine Firma, kein Lagerverwaltungssystem. Keine Rollen, keine Ausleihworkflows, keine Custom-Status, keine Pflichtfelder ohne Mehrwert.
-- **Sicher:** Alles hinter Login mit Passwort + TOTP, strikte Proxy-/Header-Prüfung, HTTPS-only, sichere Sessions, gehärtete Uploads, keine externen Requests/CDNs, keine offene Registrierung.
-- **Cool & brauchbar:** Kamera-Barcode-Scanner mit Foto-Fallback, QR-Etiketten, Fotos mit Titelbild, Dashboard, dunkles/helles Design, installierbare PWA mit App-Shortcuts.
-- **Self-hosted:** Ein Docker-Container, SQLite, Daten unter `/config`, Unraid-Standard `PUID=99`/`PGID=100`. Images baut der Betreiber selbst (`docker compose up -d --build`).
+- **Simple:** One admin, one container, no company, no warehouse management system. No roles, no lending workflows, no custom statuses, no required fields without added value.
+- **Secure:** Everything behind login with password + TOTP, strict proxy/header validation, HTTPS-only, secure sessions, hardened uploads, no external requests/CDNs, no open registration.
+- **Cool & useful:** Camera barcode scanner with photo fallback, QR labels, photos with cover image, dashboard, dark/light theme, installable PWA with app shortcuts.
+- **Self-hosted:** One Docker container, SQLite, data under `/config`, Unraid defaults `PUID=99`/`PGID=100`. Images are built by the operator (`docker compose up -d --build`).
 
-### Festgelegte Entscheidungen
+### Decisions Made
 
-| Thema | Entscheidung |
+| Topic | Decision |
 |---|---|
-| Stack | SvelteKit + Svelte + TypeScript (strict), Node-Adapter, Tailwind CSS + eigene Design-Tokens |
-| Datenbank | SQLite im App-Container, Drizzle ORM + `better-sqlite3`, Migrationen im Repo |
-| Betrieb | Ein Container, Multi-Stage-`Dockerfile`, `compose.yaml` mit lokalem Build |
+| Stack | SvelteKit + Svelte + TypeScript (strict), Node adapter, Tailwind CSS + custom design tokens |
+| Database | SQLite in the app container, Drizzle ORM + `better-sqlite3`, migrations in the repo |
+| Operation | One container, multi-stage `Dockerfile`, `compose.yaml` with local build |
 | Unraid | `/mnt/user/appdata/rack-track` → `/config`, `PUID=99`, `PGID=100`, `UMASK=022` |
-| Benutzer | Genau ein Admin-Konto, keine Registrierung |
-| Login | Benutzername + Passwort (Argon2id) + TOTP (Authenticator-App), 10 Recovery-Codes |
-| Erststart | Einmal-Setup-Code aus Container-Log + `/config/setup-token` |
-| UI-Sprache | Englisch (einfach, konsistent, keine i18n-Schicht) |
-| Design | Dunkles Standard-Theme, Hell-Umschalter, eigener technischer Look, keine externen Fonts/CDNs |
-| Startseite | Dashboard mit Kennzahlen, Suche, Schnellaktionen, zuletzt geänderten Gegenständen |
-| Netzwerk | Internet → Cloudflare-Proxy → nginx (eigene LAN-IP, TLS) → RackTrack; App vertraut nur `TRUSTED_PROXIES` |
-| Features MVP | Inventar, zwei Ortsfelder + optionaler Ortsbaum, einfache Gegenstands-Hierarchie, Suche/Filter, Fotos (mehrere + Titelbild), Barcode/QR-Scan, QR-Etiketten, Dashboard, Export CSV/JSON/ZIP mit Fotos, PWA, Dark/Light |
-| Bewusst nicht im MVP | Mehrbenutzer/Rollen, Verleih, Custom-Status, Preis/Garantie, Dokument-Anhänge, Offline-Inventar, Etikettendesigner, Image-Registry/CI-Pipeline, Volltextsuch-Engine |
+| User | Exactly one admin account, no registration |
+| Login | Username + password (Argon2id) + TOTP (authenticator app), 10 recovery codes |
+| First start | One-time setup code from container log + `/config/setup-token` |
+| UI language | English (simple, consistent, no i18n layer) |
+| Design | Dark default theme, light toggle, custom technical look, no external fonts/CDNs |
+| Home page | Dashboard with metrics, search, quick actions, recently updated items |
+| Network | Internet → Cloudflare proxy → nginx (own LAN IP, TLS) → RackTrack; app trusts only `TRUSTED_PROXIES` |
+| MVP features | Inventory, two location fields + optional location tree, simple item hierarchy, search/filter, photos (multiple + cover image), barcode/QR scan, QR labels, dashboard, export CSV/JSON/ZIP with photos, PWA, dark/light |
+| Deliberately not in MVP | Multi-user/roles, lending, custom statuses, price/warranty, document attachments, offline inventory, label designer, image registry/CI pipeline, full-text search engine |
 
-### UI-Begriffe (englisch)
+### UI Terms (English)
 
-| Konzept | UI-Label |
+| Concept | UI label |
 |---|---|
 | Status | `In Use`, `Stored`, `Defective`, `Retired` |
-| Orte | `Usage location` (Einsatzort), `Storage location` (Lagerort) |
-| Hierarchie | `Installed in` (Übergeordneter Gegenstand), `Components` (Untergegenstände) |
-| Kategorien (Startwerte) | Server, Networking, Storage, PC Components, Cables & Accessories, Peripherals, Other |
+| Locations | `Usage location` (where an item is in use), `Storage location` (where an item is stored) |
+| Hierarchy | `Installed in` (parent item), `Components` (child items) |
+| Categories (defaults) | Server, Networking, Storage, PC Components, Cables & Accessories, Peripherals, Other |
 
 ---
 
-## 2. Architektur
+## 2. Architecture
 
 ```text
-Handy / Desktop (Browser, PWA)
+Mobile / Desktop (browser, PWA)
         │  HTTPS
         ▼
-Cloudflare (Proxy, optional, laut Betreiber-Setup)
+Cloudflare (proxy, optional, depending on operator setup)
         │  HTTPS
         ▼
-nginx  (eigene LAN-IP, TLS-Terminierung, Cloudflare Real-IP, X-Real-IP)
-        │  HTTP im LAN, nur von nginx erreichbar
+nginx  (own LAN IP, TLS termination, Cloudflare real IP, X-Real-IP)
+        │  HTTP on LAN, reachable only from nginx
         ▼
-RackTrack Container auf Unraid  (Host-Port 3000, z. B. an Unraid-LAN-IP gebunden)
-  ├─ SvelteKit Node-Server + custom Entry-Wrapper (Socket-Peer-IP, Shutdown)
+RackTrack container on Unraid  (host port 3000, e.g. bound to Unraid LAN IP)
+  ├─ SvelteKit Node server + custom entry wrapper (socket peer IP, shutdown)
   ├─ SQLite  /config/db/racktrack.sqlite
-  ├─ Fotos   /config/uploads/items/<itemId>/...
-  └─ Setup   /config/setup-token (nur bis Setup abgeschlossen, danach gelöscht)
+  ├─ Photos  /config/uploads/items/<itemId>/...
+  └─ Setup   /config/setup-token (only until setup is complete, then deleted)
 ```
 
 **Runtime**
 
-- Node 24 LTS (Debian slim; exakte Version beim Scaffolding pinnen), Produktionsprozess läuft als `PUID:PGID` (99:100).
-- Container-Entrypoint (root): Verzeichnisse unter `/config` anlegen, Besitzrechte korrigieren, dann per `gosu` zu `PUID:PGID` wechseln; `tini` als PID 1 für saubere Signale. Nur der Node-Prozess läuft unprivilegiert.
-- `SIGTERM`: HTTP-Server schließen, SQLite-WAL checkpointen, sauber beenden.
-- Keine ausgehenden Netzwerkverbindungen der App zur Laufzeit (keine Telemetrie, keine CDNs, keine Update-Checks, keine externen QR-/Font-Dienste).
+- Node 24 LTS (Debian slim; pin exact version during scaffolding), production process runs as `PUID:PGID` (99:100).
+- Container entrypoint (root): create directories under `/config`, fix ownership, then switch to `PUID:PGID` via `gosu`; `tini` as PID 1 for clean signals. Only the Node process runs unprivileged.
+- `SIGTERM`: close HTTP server, checkpoint SQLite WAL, shut down cleanly.
+- No outbound network connections from the app at runtime (no telemetry, no CDNs, no update checks, no external QR/font services).
 - SQLite: `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000`, `synchronous=NORMAL`.
-- Migrationen laufen beim Start transaktional; vor ausstehenden Migrationen wird ein DB-Snapshot unter `/config/backups/pre-migration-<timestamp>.sqlite` abgelegt (die letzten 3 behalten).
+- Migrations run transactionally on startup; before pending migrations a DB snapshot is saved to `/config/backups/pre-migration-<timestamp>.sqlite` (keep the last 3).
 
-**Vorgeschlagene Kernbibliotheken** (Versionen beim Scaffolding auf aktuelle Stables pinnen, Lockfile committen):
+**Proposed core libraries** (pin versions to current stable releases during scaffolding, commit lockfile):
 
 - `drizzle-orm`, `drizzle-kit`, `better-sqlite3`, `zod`
-- `@node-rs/argon2` (Argon2id), `otpauth` (TOTP), `qrcode` (QR für TOTP & Etiketten)
-- `sharp` (Bild neu kodieren, Metadaten entfernen, Thumbnails)
-- `@zxing/browser` (Scanner-Fallback, lazy geladen), `archiver` oder gleichwertig (ZIP-Stream)
-- `tailwindcss`, Fontsource-Pakete (lokal gebündelt), `lucide-svelte`
+- `@node-rs/argon2` (Argon2id), `otpauth` (TOTP), `qrcode` (QR for TOTP & labels)
+- `sharp` (re-encode images, strip metadata, thumbnails)
+- `@zxing/browser` (scanner fallback, lazy loaded), `archiver` or equivalent (ZIP stream)
+- `tailwindcss`, Fontsource packages (bundled locally), `lucide-svelte`
 - `vitest`, `@playwright/test`, `eslint`, `prettier`, `svelte-check`
 
 ---
 
-## 3. Datenmodell
+## 3. Data Model
 
-Alle Zeitstempel UTC. IDs für Gegenstände sind **opake, zufällige 12-Zeichen-Base32-Codes** (keine fortlaufenden Nummern in URLs/QR-Codes). Andere Entitäten nutzen interne IDs.
+All timestamps UTC. Item IDs are **opaque, random 12-character Base32 codes** (no sequential numbers in URLs/QR codes). Other entities use internal IDs.
 
-| Tabelle | Inhalt |
+| Table | Contents |
 |---|---|
-| `users` | `id`, `username` (unique, case-insensitiv), `password_hash` (Argon2id), `totp_secret`, `totp_last_used_step` (Replay-Schutz), Zeitstempel |
+| `users` | `id`, `username` (unique, case-insensitive), `password_hash` (Argon2id), `totp_secret`, `totp_last_used_step` (replay protection), timestamps |
 | `recovery_codes` | `id`, `user_id`, `code_hash` (Argon2id), `used_at`, `created_at` |
 | `sessions` | `id`, `user_id`, `token_hash` (SHA-256), `created_at`, `last_seen_at`, `expires_at`, `revoked_at`, `ip`, `user_agent` |
-| `auth_challenges` | Kurzlebige Zwischenstufe nach Passwortprüfung: `token_hash`, `user_id`, `expires_at`, `attempts`, `consumed_at` |
-| `rate_limits` | Persistente Zähler/Fenster pro Client-IP + Aktion, regelmäßig bereinigt |
-| `categories` | `id`, `name` (unique, case-insensitiv), `name_norm`, Zeitstempel |
-| `locations` | `id`, `name`, `name_norm`, `parent_id` (nullable, self-FK), Zeitstempel |
-| `items` | `id` (12-Zeichen-Code), `name`, `category_id`, `status` (`in_use`/`stored`/`defective`/`retired`), `usage_location_id` (nullable), `storage_location_id` (nullable), `parent_item_id` (nullable, self-FK), `manufacturer`, `model`, `serial_number`, `barcode`, `notes`, `created_at`, `updated_at` + normalisierte Suchspalten |
-| `item_images` | `id`, `item_id`, `file_key`, `is_cover`, `width`, `height`, `created_at` (max. 8 pro Gegenstand, genau ein Titelbild) |
-| `app_state` | Key/Value für Setup-Status und interne Flags |
+| `auth_challenges` | Short-lived intermediate step after password verification: `token_hash`, `user_id`, `expires_at`, `attempts`, `consumed_at` |
+| `rate_limits` | Persistent counters/windows per client IP + action, cleaned up regularly |
+| `categories` | `id`, `name` (unique, case-insensitive), `name_norm`, timestamps |
+| `locations` | `id`, `name`, `name_norm`, `parent_id` (nullable, self-FK), timestamps |
+| `items` | `id` (12-character code), `name`, `category_id`, `status` (`in_use`/`stored`/`defective`/`retired`), `usage_location_id` (nullable), `storage_location_id` (nullable), `parent_item_id` (nullable, self-FK), `manufacturer`, `model`, `serial_number`, `barcode`, `notes`, `created_at`, `updated_at` + normalized search columns |
+| `item_images` | `id`, `item_id`, `file_key`, `is_cover`, `width`, `height`, `created_at` (max 8 per item, exactly one cover image) |
+| `app_state` | Key/value for setup state and internal flags |
 
-**Regeln**
+**Rules**
 
-- `Einsatzort` und `Lagerort` sind zwei unabhängige, optionale Verweise auf `locations`; der Status ist davon unabhängig. Beide Felder sind immer sichtbar und filterbar, keines wird automatisch aus dem anderen abgeleitet.
-- Ortsbaum ist beliebig tief oder flach; Geschwister-Namen sind eindeutig (normalisiert). Zyklen werden in Transaktionen per Recursive-CTE verhindert. Filter nach einem Ort schließen Unterorte ein.
-- Gegenstands-Hierarchie: ein Gegenstand hat höchstens einen Parent („installed in“), ein Parent beliebig viele Kinder. Keine Zyklen; Selbstbezug verboten. Racks/Regale sind Orte, keine Gegenstände.
-- Löschschutz statt Datenverlust: Orte und Kategorien werden nicht gelöscht, solange sie referenziert sind oder Kinder haben; Gegenstände mit Komponenten nicht, solange Kinder existieren. Erst umhängen, dann löschen. Beim Löschen eines Gegenstands werden seine Bilddateien entfernt.
-- Suche: normalisierte Spalten (lowercase, diakritikafrei) auf Namen, Hersteller, Modell, Seriennummer, Barcode, Notizen, Kategorie, Ortsnamen und Parent-Name; `LIKE '%…%'`. Für persönliche Bestände bis einige tausend Einträge ausreichend schnell, keine FTS-Wartungslogik im MVP.
-- Indizes auf Status, Kategorie, beide Orts-FKs, Parent, Barcode, `updated_at`.
+- `Usage location` and `Storage location` are two independent, optional references to `locations`; status is independent of them. Both fields are always visible and filterable; neither is automatically derived from the other.
+- Location tree is arbitrarily deep or flat; sibling names are unique (normalized). Cycles are prevented in transactions via recursive CTE. Filtering by a location includes sub-locations.
+- Item hierarchy: an item has at most one parent ("installed in"), a parent any number of children. No cycles; self-reference forbidden. Racks/shelves are locations, not items.
+- Delete protection instead of data loss: locations and categories are not deleted while they are referenced or have children; items with components are not deleted while children exist. Reassign first, then delete. Deleting an item removes its image files.
+- Search: normalized columns (lowercase, diacritic-free) on name, manufacturer, model, serial number, barcode, notes, category, location names and parent name; `LIKE '%…%'`. Fast enough for personal inventories up to a few thousand entries, no FTS maintenance logic in MVP.
+- Indexes on status, category, both location FKs, parent, barcode, `updated_at`.
 
 ---
 
-## 4. Funktionen & Oberfläche
+## 4. Features & UI
 
-### Routen
+### Routes
 
-| Route | Zweck |
+| Route | Purpose |
 |---|---|
-| `/setup` | Erststart-Assistent (nur solange kein Admin existiert), Einmal-Code erforderlich |
-| `/login` | Zweistufiger Login: Passwort → TOTP oder Recovery-Code |
+| `/setup` | First-start wizard (only while no admin exists), one-time code required |
+| `/login` | Two-step login: password → TOTP or recovery code |
 | `/` | Dashboard (auth) |
-| `/items` | Inventarliste mit Suche, Filtern, Sortierung, Mehrfachauswahl für Etiketten, Export |
-| `/items/new`, `/items/[id]/edit` | Gegenstand anlegen/bearbeiten |
-| `/items/[id]` | Detailansicht: Felder, Fotos, Titelbild, Parent/Komponenten, Etikett drucken, Löschen |
-| `/i/[id]` | Deep-Link aus QR-Etiketten; nach Login Weiterleitung zur Detailansicht |
-| `/scan` | Kamera-Scanner mit Foto-Fallback und manueller Eingabe |
-| `/locations` | Ortsbaum verwalten (anlegen, umbenennen, verschieben, löschen mit Schutz) |
-| `/labels/print?ids=…` | Druckansicht für ausgewählte Gegenstände (A4-Raster) |
-| `/settings` | Konto/Passwort, TOTP, Recovery-Codes, Sessions, Kategorien, Export |
-| `/offline` | PWA-Offline-Seite (keine Inventardaten) |
-| `/api/health` | Healthcheck, nur Loopback, minimale Antwort |
-| `/api/scan` | Auth-Lookup nach Barcode/QR/ID (JSON) |
-| `/api/images/[id]` | Auth-Bildauslieferung (`?variant=thumb|full`) |
-| `/api/export` | Auth-Export (`format=csv|json|zip`, Filter für CSV) |
+| `/items` | Inventory list with search, filters, sorting, multi-select for labels, export |
+| `/items/new`, `/items/[id]/edit` | Create/edit item |
+| `/items/[id]` | Detail view: fields, photos, cover image, parent/components, print label, delete |
+| `/i/[id]` | Deep link from QR labels; redirect to detail view after login |
+| `/scan` | Camera scanner with photo fallback and manual input |
+| `/locations` | Manage location tree (create, rename, move, delete with protection) |
+| `/labels/print?ids=…` | Print view for selected items (A4 grid) |
+| `/settings` | Account/password, TOTP, recovery codes, sessions, categories, export |
+| `/offline` | PWA offline page (no inventory data) |
+| `/api/health` | Health check, loopback only, minimal response |
+| `/api/scan` | Auth lookup by barcode/QR/ID (JSON) |
+| `/api/images/[id]` | Auth image delivery (`?variant=thumb|full`) |
+| `/api/export` | Auth export (`format=csv|json|zip`, filters for CSV) |
 
-Mutationen laufen als SvelteKit Form Actions (progressive Enhancement, serverseitige Validierung mit Zod, CSRF-Origin-Schutz). JSON-Endpunkte sind read-only (Lookup, Bilder, Export) plus Upload-Action.
+Mutations run as SvelteKit form actions (progressive enhancement, server-side validation with Zod, CSRF origin protection). JSON endpoints are read-only (lookup, images, export) plus upload action.
 
 ### Dashboard
 
-- Kennzahlen: Total, In Use, Stored, Defective, Retired (Retired dezent).
-- Suchleiste (Enter → Inventarliste mit Query).
-- Schnellaktionen: **Add Item**, **Scan**, **Print Labels** (führt zur Liste mit Auswahl).
-- Zuletzt geänderte Gegenstände (5) mit Thumbnail, Status-Badge und Ortszeile.
+- Metrics: Total, In Use, Stored, Defective, Retired (Retired subtle).
+- Search bar (Enter → inventory list with query).
+- Quick actions: **Add Item**, **Scan**, **Print Labels** (leads to list with selection).
+- Recently updated items (5) with thumbnail, status badge and location line.
 
-### Gegenstände
+### Items
 
-- **Basisfelder:** Name (Pflicht), Kategorie (Pflicht, Startwerte + eigene), Status (Pflicht, vier Werte), Usage location, Storage location, Fotos, Notizen.
-- **Hardware-Felder:** Hersteller, Modell, Seriennummer, Barcode (+ „Scan“-Button im Formular).
-- **Hierarchie:** `Installed in` (Parent-Auswahl) und `Components`-Liste in der Detailansicht mit „Add component“-Schnellaktion.
-- **Fotos:** bis 8 pro Gegenstand; Titelbild wählbar; Upload per Dateiauswahl am Desktop und Kamera-Aufnahme (`capture="environment"`) auf dem Handy. Fotos werden nach dem Speichern einzeln hochgeladen (max. 10 MB pro Datei), clientseitig wenn möglich verkleinert, serverseitig immer validiert, gedreht, neu als WebP kodiert (max. 2048 px, Thumbnail 480 px) und von EXIF/GPS befreit. Kein SVG/GIF. Dateinamen sind zufällige UUIDs; Auslieferung ausschließlich authentifiziert über `/api/images/[id]`, nie als statische Datei. Erstes Foto wird automatisch Titelbild; nach Löschen rückt ein verbleibendes Foto nach.
-- **Löschen:** Bestätigungsdialog mit Name und Fotoanzahl; blockiert bei vorhandenen Komponenten.
+- **Basic fields:** Name (required), Category (required, defaults + custom), Status (required, four values), Usage location, Storage location, photos, notes.
+- **Hardware fields:** Manufacturer, Model, Serial number, Barcode (+ "Scan" button in the form).
+- **Hierarchy:** `Installed in` (parent selection) and `Components` list in the detail view with "Add component" quick action.
+- **Photos:** up to 8 per item; cover image selectable; upload via file picker on desktop and camera capture (`capture="environment"`) on mobile. Photos are uploaded individually after saving (max 10 MB per file), downscaled client-side where possible, always validated server-side, rotated, re-encoded as WebP (max 2048 px, thumbnail 480 px) and stripped of EXIF/GPS. No SVG/GIF. Filenames are random UUIDs; delivery exclusively authenticated via `/api/images/[id]`, never as a static file. The first photo automatically becomes the cover image; after deletion, a remaining photo takes its place.
+- **Deletion:** Confirmation dialog with name and photo count; blocked if components exist.
 
-### Inventarliste, Suche & Filter
+### Inventory List, Search & Filter
 
-- Textsuche über alle relevanten Felder inkl. Orte, Kategorie und Parent.
-- Filter: Status, Kategorie, Usage location, Storage location (jeweils inkl. Unterorte); Sortierung: Recently updated (Standard), Name A–Z, Status, Newest.
-- URL-synchronisierte Filter (teilbare Links, Back-Button funktioniert), 24 Einträge pro Seite.
-- Desktop: kompakte Tabelle/Liste mit Thumbnail, Name, Kategorie, Status, Usage/Storage location, Updated. Mobil: Karten mit großen Touch-Zielen, Filter als Bottom-Sheet.
-- Mehrfachauswahl → „Print Labels“; leerer Zustand mit CTA „Add your first item“.
-- CSV-Export exportiert die aktuell gefilterte Liste; JSON/ZIP exportieren immer den vollständigen Bestand.
+- Text search across all relevant fields incl. locations, category and parent.
+- Filters: Status, Category, Usage location, Storage location (each including sub-locations); sorting: Recently updated (default), Name A–Z, Status, Newest.
+- URL-synchronized filters (shareable links, back button works), 24 entries per page.
+- Desktop: compact table/list with thumbnail, name, category, status, usage/storage location, updated. Mobile: cards with large touch targets, filters as bottom sheet.
+- Multi-select → "Print Labels"; empty state with CTA "Add your first item".
+- CSV export exports the currently filtered list; JSON/ZIP always export the full inventory.
 
-### Orte
+### Locations
 
-- `/locations`: Baum mit Ein-/Ausklappen, Pfadanzeige (z. B. `Home → Office → Rack 1`), Anlegen als Root oder Kind, Umbenennen, Verschieben (Zyklusprüfung), Löschen nur ohne Kinder/Referenzen.
-- Keine festen Ebenen, kein Zwang zur Hierarchie. In Formularen werden Orte als Select mit Pfadanzeige gewählt; neue Orte über `/locations` (Link „Manage locations“).
+- `/locations`: tree with expand/collapse, path display (e.g. `Home → Office → Rack 1`), create as root or child, rename, move (cycle check), delete only without children/references.
+- No fixed levels, no forced hierarchy. In forms, locations are selected via a select with path display; new locations via `/locations` (link "Manage locations").
 
 ### Scanner
 
-- `/scan`: Vollbild-nahe Kameraansicht mit Permission-Erklärung, Torch-Button wenn unterstützt, Vibration bei Erfolg, Stop der Kameraspuren beim Verlassen.
-- **Erkennung:** Native `BarcodeDetector`-API wo verfügbar (v. a. Android Chrome); sonst lazy geladenes `@zxing/browser` (lokal gebündelt, kein CDN). Formate: QR, EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, ITF.
-- **Fallback:** Foto aufnehmen (`accept="image/*" capture="environment"`) und lokal per ZXing auswerten; manuelle Code-Eingabe immer sichtbar.
-- **Ablauf:** Scan → `/api/scan`:
-  1. QR enthält `${PUBLIC_ORIGIN}/i/<id>` oder Roh-ID → Gegenstand öffnen.
-  2. Exakter Barcode-Treffer (plus EAN-13/UPC-A-Äquivalenz mit führender Null) → 1 Treffer öffnen, mehrere Treffer als Liste.
-  3. Kein Treffer → „Create item with this barcode“ (Formular mit vorbelegtem Barcode).
-- Barcodes dürfen mehrfach vorkommen (z. B. identische Kabel); nur Gegenstands-IDs sind eindeutig.
-- Im Gegenstandsformular füllt „Scan barcode“ nur das Barcode-Feld.
-- Scannen passiert vollständig auf dem Gerät; Kamerabilder werden nicht hochgeladen.
+- `/scan`: near-fullscreen camera view with permission explanation, torch button when supported, vibration on success, stop camera tracks on leaving.
+- **Detection:** Native `BarcodeDetector` API where available (esp. Android Chrome); otherwise lazy-loaded `@zxing/browser` (bundled locally, no CDN). Formats: QR, EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, ITF.
+- **Fallback:** Take photo (`accept="image/*" capture="environment"`) and decode locally via ZXing; manual code entry always visible.
+- **Flow:** Scan → `/api/scan`:
+  1. QR contains `${PUBLIC_ORIGIN}/i/<id>` or raw ID → open item.
+  2. Exact barcode match (plus EAN-13/UPC-A equivalence with leading zero) → open 1 match, multiple matches as list.
+  3. No match → "Create item with this barcode" (form prefilled with barcode).
+- Barcodes may occur multiple times (e.g. identical cables); only item IDs are unique.
+- In the item form, "Scan barcode" fills only the barcode field.
+- Scanning happens entirely on the device; camera images are not uploaded.
 
-### QR-Etiketten
+### QR Labels
 
-- Einfache Druckansicht (kein Designer): A4, 3 Spalten × 8 Reihen (24 Labels/Seite), optionaler Startoffset pro Seite, `@media print`-Styles unabhängig vom Dark/Light-Theme (immer schwarzer QR auf weiß).
-- Inhalt pro Label: QR-Code (`${PUBLIC_ORIGIN}/i/<id>`), Name (max. 2 Zeilen, Ellipsis), ID in Monospace.
-- Erreichbar über „Print label“ in der Detailansicht und Mehrfachauswahl in der Liste. QR-Erzeugung lokal via `qrcode`; keine externen Dienste.
+- Simple print view (no designer): A4, 3 columns × 8 rows (24 labels/page), optional start offset per page, `@media print` styles independent of the dark/light theme (always black QR on white).
+- Content per label: QR code (`${PUBLIC_ORIGIN}/i/<id>`), name (max 2 lines, ellipsis), ID in monospace.
+- Accessible via "Print label" in the detail view and multi-select in the list. QR generation local via `qrcode`; no external services.
 
 ### Export
 
-- **CSV:** aktuell gefilterte Liste, UTF-8 mit BOM, Semikolon als Trennzeichen (deutsches Excel), Spalten: ID, Name, Category, Status, Usage location, Storage location, Installed in, Manufacturer, Model, Serial number, Barcode, Notes, Image count, Created, Updated. Korrektes Quoting; Formel-Injection-Schutz (Zellen mit `= + - @` werden mit `'` präfixiert).
-- **JSON:** vollständiger Datenexport (Items, Orte als Baum + Pfade, Kategorien, Bild-Metadaten, Schema-Version), **ohne** Passwort-/TOTP-/Recovery-/Session-Daten und ohne Bild-Binärdaten.
-- **ZIP:** vollständiges Archiv mit `racktrack.json`, `items.csv`, `manifest.json` und allen Fotos (`full` + `thumb`) unter `photos/<itemId>/…`; serverseitig gestreamt, keine dauerhaften Exportdateien unter `/config`.
-- Alle Exporte: `Content-Disposition: attachment`, `Cache-Control: no-store`, nur mit gültiger Session. CSV/JSON sind read-only; Downloads per GET sind unkritisch für CSRF, da Fremdseiten die Antwort nicht lesen können.
+- **CSV:** currently filtered list, UTF-8 with BOM, semicolon as delimiter (German Excel), columns: ID, Name, Category, Status, Usage location, Storage location, Installed in, Manufacturer, Model, Serial number, Barcode, Notes, Image count, Created, Updated. Proper quoting; formula injection protection (cells starting with `= + - @` are prefixed with `'`).
+- **JSON:** full data export (items, locations as tree + paths, categories, image metadata, schema version), **without** password/TOTP/recovery/session data and without image binary data.
+- **ZIP:** full archive with `racktrack.json`, `items.csv`, `manifest.json` and all photos (`full` + `thumb`) under `photos/<itemId>/…`; streamed server-side, no persistent export files under `/config`.
+- All exports: `Content-Disposition: attachment`, `Cache-Control: no-store`, only with a valid session. CSV/JSON are read-only; GET downloads are not CSRF-critical since third-party sites cannot read the response.
 
 ### Settings
 
-- **Account:** Benutzername ändern (Passwortbestätigung), Passwort ändern (aktuelles Passwort + TOTP-Code; invalidiert alle anderen Sessions).
-- **Two-factor authentication:** Status, TOTP neu einrichten (Passwort + aktueller TOTP-/Recovery-Code), Recovery-Codes neu erzeugen (alte werden ungültig), verbleibende Codes anzeigen.
-- **Sessions:** Liste aktiver Sessions (erstellt, zuletzt gesehen, IP, User-Agent) mit „Sign out“ und „Sign out all other sessions“.
-- **Categories:** hinzufügen, umbenennen, löschen (nur unbenutzt).
-- **Export:** Buttons für Full JSON, Full ZIP, Filtered CSV (mit Hinweis auf Filter).
+- **Account:** Change username (password confirmation), change password (current password + TOTP code; invalidates all other sessions).
+- **Two-factor authentication:** Status, re-setup TOTP (password + current TOTP/recovery code), regenerate recovery codes (old ones become invalid), show remaining codes.
+- **Sessions:** List of active sessions (created, last seen, IP, user agent) with "Sign out" and "Sign out all other sessions".
+- **Categories:** add, rename, delete (only unused).
+- **Export:** Buttons for Full JSON, Full ZIP, Filtered CSV (with note about filters).
 
 ### PWA & Design
 
-- Manifest: Name RackTrack, `display: standalone`, Theme-/Background-Farbe, Icons 192/512/maskable + Apple Touch Icon, Shortcuts „Scan“ (`/scan`) und „Add Item“ (`/items/new`).
-- Service Worker: precacht nur statische, ungehashte/gehashte App-Assets, Icons und `/offline`; **keine** authentifizierten HTML-Seiten, JSON-Antworten oder Fotos im Cache. Navigationen network-only mit Offline-Fallback. Update-Hinweis „New version available – Reload“.
-- Safe-Area-Unterstützung (Notch), `viewport-fit=cover`, Touch-Ziele ≥ 44 px, Eingabefelder ≥ 16 px auf Mobil (kein iOS-Zoom), `autocapitalize=off`/`autocorrect=off`/`spellcheck=false` für Barcode/Serie.
-- Layout: Desktop mit linker Sidebar; Mobil mit Bottom-Nav (Dashboard, Inventory, zentraler Scan-Button, Locations, Settings). Header mit Theme-Umschalter.
-- Look: Graphit/Slate-Basis im Dark-Theme, kräftige Cyan/Teal-Akzentfarbe, Amber/Red für Warnungen/Defekt, Monospace für IDs/Seriennummern; Light-Theme über CSS-Variablen. Fonts lokal via Fontsource (z. B. Space Grotesk für Headings, Inter für Fließtext, JetBrains Mono für IDs). Kein Standard-Admin-Template.
-- Theme-Wahl in `localStorage`, Standard dunkel, kein Flash beim Laden; `prefers-reduced-motion` respektieren; Fokusringe, semantische Labels, WCAG-AA-Kontraste, native `<dialog>`-Elemente mit Fokus-Handling.
+- Manifest: Name RackTrack, `display: standalone`, theme/background color, icons 192/512/maskable + Apple Touch Icon, shortcuts "Scan" (`/scan`) and "Add Item" (`/items/new`).
+- Service Worker: precaches only static, unhashed/hashed app assets, icons and `/offline`; **no** authenticated HTML pages, JSON responses or photos in the cache. Navigations network-only with offline fallback. Update notice "New version available – Reload".
+- Safe-area support (notch), `viewport-fit=cover`, touch targets ≥ 44 px, input fields ≥ 16 px on mobile (no iOS zoom), `autocapitalize=off`/`autocorrect=off`/`spellcheck=false` for barcode/serial.
+- Layout: Desktop with left sidebar; mobile with bottom nav (Dashboard, Inventory, central Scan button, Locations, Settings). Header with theme toggle.
+- Look: Graphite/slate base in dark theme, bold cyan/teal accent color, amber/red for warnings/defective, monospace for IDs/serial numbers; light theme via CSS variables. Fonts local via Fontsource (e.g. Space Grotesk for headings, Inter for body text, JetBrains Mono for IDs). No default admin template.
+- Theme choice in `localStorage`, default dark, no flash on load; respect `prefers-reduced-motion`; focus rings, semantic labels, WCAG AA contrast, native `<dialog>` elements with focus handling.
 
 ---
 
-## 5. Sicherheit
+## 5. Security
 
-### 5.1 Erststart & Konto
+### 5.1 First Start & Account
 
-- Beim ersten Start (kein Admin in DB): 32-Byte-Zufallstoken, gespeichert in `/config/setup-token` (Modus `0600`, Besitzer 99:100) und im Container-Log ausgegeben. Bei Neustart vor Abschluss wird ein neuer Token erzeugt.
-- `/setup` verlangt den Token (Rate-Limit, zeitkonstanter Vergleich). Schritte: Token → Admin-Benutzername + Passwort (min. 12 Zeichen, max. 128, Bestätigung) → TOTP-QR + Bestätigungscode → 10 Recovery-Codes (einmalig sichtbar, Download/Kopieren, Bestätigung) → fertig. Danach wird `/config/setup-token` gelöscht und `/setup` sowie `/api/setup` sind dauerhaft gesperrt.
-- Es gibt keine Registrierung, keinen Passwort-Reset per E-Mail und keine Benutzereinladungen.
+- On first start (no admin in DB): 32-byte random token, stored in `/config/setup-token` (mode `0600`, owner 99:100) and printed to container log. On restart before completion, a new token is generated.
+- `/setup` requires the token (rate limit, constant-time comparison). Steps: token → admin username + password (min 12 chars, max 128, confirmation) → TOTP QR + confirmation code → 10 recovery codes (shown once, download/copy, confirmation) → done. Afterwards `/config/setup-token` is deleted and `/setup` and `/api/setup` are permanently locked.
+- There is no registration, no password reset via email and no user invitations.
 
-### 5.2 Passwörter, TOTP, Recovery-Codes
+### 5.2 Passwords, TOTP, Recovery Codes
 
-- Passwörter: Argon2id mit praxiserprobten Parametern (beim Bauen kalibriert, z. B. 64 MiB, t=3, p=1), pro Passwort zufälliger Salt. Bei unbekanntem Benutzernamen wird gegen einen Dummy-Hash geprüft (keine Timing-Unterscheidung), Fehlermeldungen sind generisch.
-- TOTP: RFC 6238, SHA-1, 6 Stellen, 30 s, ±1 Schritt Toleranz; `totp_last_used_step` verhindert Replay desselben Codes. Secret 160 Bit zufällig, QR wird lokal erzeugt.
-- Recovery-Codes: 10 Stück, je ~60 Bit Entropy im Format `XXXX-XXXX-XXXX` (Crockford Base32), Argon2id-gehasht, einmal verwendbar; Erzeugung nur nach erneuter Authentifizierung. Nach Login per Recovery-Code Hinweis, neue Codes zu erzeugen.
-- Login ist zweistufig: Passwort korrekt → kurzlebige, einmalige Challenge (5 min, HttpOnly-Cookie, max. 5 Versuche) → TOTP oder Recovery-Code → erst dann Session. Kein Zugriff auf App-Daten vor abgeschlossener zweiter Stufe.
-- **Notfall:** Mitgeliefertes CLI-Kommando im Container (`rack-track-reset-auth`, läuft als 99:100) setzt Passwort und TOTP zurück und invalidiert alle Sessions. Notwendig, wenn Handy **und** Recovery-Codes verloren sind; Container-Zugriff entspricht Host-Admin-Rechten.
+- Passwords: Argon2id with battle-tested parameters (calibrated at build time, e.g. 64 MiB, t=3, p=1), random salt per password. For unknown usernames, verification is performed against a dummy hash (no timing distinction), error messages are generic.
+- TOTP: RFC 6238, SHA-1, 6 digits, 30 s, ±1 step tolerance; `totp_last_used_step` prevents replay of the same code. Secret 160-bit random, QR generated locally.
+- Recovery codes: 10 codes, ~60-bit entropy each in format `XXXX-XXXX-XXXX` (Crockford Base32), Argon2id-hashed, single-use; generation only after re-authentication. After login via recovery code, prompt to generate new codes.
+- Login is two-step: password correct → short-lived, one-time challenge (5 min, HttpOnly cookie, max 5 attempts) → TOTP or recovery code → only then session. No access to app data before the second step is complete.
+- **Emergency:** Bundled CLI command in the container (`rack-track-reset-auth`, runs as 99:100) resets password and TOTP and invalidates all sessions. Necessary if phone **and** recovery codes are lost; container access equals host admin rights.
 
 ### 5.3 Sessions & CSRF
 
-- Session-Token: 256 Bit zufällig; in DB nur SHA-256-Hash. Cookie: `__Host-racktrack_session`, `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, kein `Domain`.
-- Laufzeit: 30 Tage rollierend (Verlängerung höchstens einmal pro Tag); Logout löscht Session + Cookie; Passwort-/TOTP-Änderung invalidiert alle anderen Sessions; „Sign out everywhere“ verfügbar.
-- Alle Cookies sind `Secure`; die App läuft ausschließlich über HTTPS (siehe 5.5).
-- CSRF: SvelteKit-Origin-Prüfung für Form Actions plus eigene Prüfung für alle nicht-GET-Requests (Origin/Referer muss `PUBLIC_ORIGIN` entsprechen), JSON-Endpunkte sind read-only. Keine zustandsändernden GET-Requests.
+- Session token: 256-bit random; only SHA-256 hash in DB. Cookie: `__Host-racktrack_session`, `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, no `Domain`.
+- Lifetime: 30 days rolling (extension at most once per day); logout deletes session + cookie; password/TOTP change invalidates all other sessions; "Sign out everywhere" available.
+- All cookies are `Secure`; the app runs exclusively over HTTPS (see 5.5).
+- CSRF: SvelteKit origin check for form actions plus custom check for all non-GET requests (Origin/Referer must match `PUBLIC_ORIGIN`), JSON endpoints are read-only. No state-changing GET requests.
 
-### 5.4 Rate Limiting & Brute-Force-Schutz
+### 5.4 Rate Limiting & Brute-Force Protection
 
-- Persistente Zähler in SQLite (überleben Neustart), Schlüssel = aufgelöste Client-IP + Aktion; alte Einträge werden regelmäßig aufgeräumt.
-- Login (Passwort, TOTP, Recovery): max. 10 Fehlversuche pro IP innerhalb 15 Minuten → `429` mit `Retry-After`; zusätzlich Challenge-max. 5 TOTP-Versuche; Setup-Token max. 5 Versuche pro IP/15 min. Generische Fehlermeldungen, keine Unterscheidung „Benutzer existiert nicht“ / „Passwort falsch“.
-- Account-Lockout per se wird vermieden (DoS-Risiko bei Single-Admin); die IP-Drossel plus Challenge-Limit reichen für den privaten Betrieb. Werte sind zentral konfiguriert und testbar.
+- Persistent counters in SQLite (survive restart), key = resolved client IP + action; old entries are cleaned up regularly.
+- Login (password, TOTP, recovery): max 10 failed attempts per IP within 15 minutes → `429` with `Retry-After`; additionally challenge max 5 TOTP attempts; setup token max 5 attempts per IP/15 min. Generic error messages, no distinction between "user does not exist" / "wrong password".
+- Account lockout per se is avoided (DoS risk with single admin); IP throttling plus challenge limit are sufficient for private operation. Values are centrally configured and testable.
 
-### 5.5 Trusted Proxies, Client-IP & HTTPS-Zwang
+### 5.5 Trusted Proxies, Client IP & HTTPS Enforcement
 
-Topologie: **Cloudflare → nginx (eigene LAN-IP) → RackTrack**.
+Topology: **Cloudflare → nginx (own LAN IP) → RackTrack**.
 
-- Konfiguration (Produktion, Pflicht): `PUBLIC_ORIGIN=https://rack.example.tld`, `TRUSTED_PROXIES=192.168.x.y/32` (nginx-LAN-IP, mehrere per Komma/CIDR möglich), `CLIENT_IP_HEADER=x-real-ip` (Default; Alternativen `cf-connecting-ip`, `x-forwarded-for`).
-- **Eigener Node-Entry-Wrapper** statt sich auf Adapter-Header zu verlassen: Bei jedem Request wird die echte Socket-Peer-IP erfasst und an einen zentralen `resolveClientIp(req)`-Helper übergeben.
-- Weiterleitungsheader werden **nur** ausgewertet, wenn die Socket-Peer-IP in `TRUSTED_PROXIES` liegt. Sonst gilt die Socket-Peer-IP; alle Header werden ignoriert. Dadurch können direkte LAN-Clients keine IP/HTTPS-Header fälschen.
-- `x-real-ip`: erste gültige IP aus dem Header (nginx überschreibt ihn immer mit `$remote_addr`). `x-forwarded-for`: von rechts nach links die erste IP, die nicht in `TRUSTED_PROXIES` liegt. `cf-connecting-ip`: nur wenn explizit gewählt und Peer vertraut; nginx überschreibt den Header in der Beispielkonfiguration ebenfalls mit der echten Client-IP. `Forwarded` wird nicht unterstützt. Ungültige Werte → Fallback auf Peer-IP. IPv4-gemappte IPv6-Adressen werden normalisiert.
-- Validierung beim Start: In Produktion müssen `PUBLIC_ORIGIN` (https) und `TRUSTED_PROXIES` gesetzt und parsebar sein, sonst bricht der Container mit klarer Logmeldung ab.
-- **HTTPS-Zwang:** Als HTTPS gilt ein Request nur, wenn die Socket-Peer-IP vertraut ist und `X-Forwarded-Proto: https` (von nginx) vorliegt. Direkte HTTP-Aufrufe (z. B. `http://unraid-ip:3000`) werden auf `PUBLIC_ORIGIN` umgeleitet (fester Host, kein Open Redirect). `/api/health` ist nur über Loopback erreichbar. In Entwicklung (`NODE_ENV=development`, `localhost`) ist HTTP erlaubt.
-- Host-Validierung: Nur der Host aus `PUBLIC_ORIGIN` wird akzeptiert (nginx setzt `Host $host`).
-- **nginx-Beispielkonfiguration im Repo:** Cloudflare-Real-IP (`set_real_ip_from` Cloudflare-Ranges, `real_ip_header CF-Connecting-IP`), TLS, HSTS, `proxy_set_header Host $host`, `X-Real-IP $remote_addr`, `X-Forwarded-For $proxy_add_x_forwarded_for`, `X-Forwarded-Proto $scheme`, `CF-Connecting-IP $remote_addr`, `client_max_body_size 15m`, Timeouts, ungepufferter Export-Stream. Cloudflare-IP-Liste als separate Include-Datei mit Quelle/Stand und Hinweis zum Aktualisieren (Änderungen der Cloudflare-Ranges beeinflussen den App-Trust nicht, weil die App nur nginx vertraut).
-- Netzwerk: Host-Port 3000 bevorzugt an Unraid-LAN-IP binden und per Firewall/VLAN nur für die nginx-IP erreichbar machen. Auch bei Fehlkonfiguration bleibt die App durch Login und HTTPS-Zwang geschützt.
+- Configuration (production, mandatory): `PUBLIC_ORIGIN=https://rack.example.tld`, `TRUSTED_PROXIES=192.168.x.y/32` (nginx LAN IP, multiple possible via comma/CIDR), `CLIENT_IP_HEADER=x-real-ip` (default; alternatives `cf-connecting-ip`, `x-forwarded-for`).
+- **Custom Node entry wrapper** instead of relying on adapter headers: every request records the real socket peer IP and passes it to a central `resolveClientIp(req)` helper.
+- Forwarding headers are evaluated **only** if the socket peer IP is in `TRUSTED_PROXIES`. Otherwise the socket peer IP applies; all headers are ignored. This prevents direct LAN clients from spoofing IP/HTTPS headers.
+- `x-real-ip`: first valid IP from the header (nginx always overwrites it with `$remote_addr`). `x-forwarded-for`: from right to left, the first IP not in `TRUSTED_PROXIES`. `cf-connecting-ip`: only when explicitly chosen and peer is trusted; nginx also overwrites the header with the real client IP in the example config. `Forwarded` is not supported. Invalid values → fallback to peer IP. IPv4-mapped IPv6 addresses are normalized.
+- Startup validation: In production, `PUBLIC_ORIGIN` (https) and `TRUSTED_PROXIES` must be set and parsable, otherwise the container aborts with a clear log message.
+- **HTTPS enforcement:** A request is considered HTTPS only if the socket peer IP is trusted and `X-Forwarded-Proto: https` (from nginx) is present. Direct HTTP calls (e.g. `http://unraid-ip:3000`) are redirected to `PUBLIC_ORIGIN` (fixed host, no open redirect). `/api/health` is reachable only via loopback. In development (`NODE_ENV=development`, `localhost`) HTTP is allowed.
+- Host validation: Only the host from `PUBLIC_ORIGIN` is accepted (nginx sets `Host $host`).
+- **Example nginx config in the repo:** Cloudflare real IP (`set_real_ip_from` Cloudflare ranges, `real_ip_header CF-Connecting-IP`), TLS, HSTS, `proxy_set_header Host $host`, `X-Real-IP $remote_addr`, `X-Forwarded-For $proxy_add_x_forwarded_for`, `X-Forwarded-Proto $scheme`, `CF-Connecting-IP $remote_addr`, `client_max_body_size 15m`, timeouts, unbuffered export stream. Cloudflare IP list as separate include file with source/date and note on updating (changes to Cloudflare ranges do not affect app trust because the app only trusts nginx).
+- Network: Bind host port 3000 preferably to Unraid LAN IP and make it reachable only for the nginx IP via firewall/VLAN. Even in case of misconfiguration, the app remains protected by login and HTTPS enforcement.
 
-### 5.6 HTTP-Sicherheitsheader
+### 5.6 HTTP Security Headers
 
-- Strikte CSP (SvelteKit-CSP mit Hashes, `default-src 'self'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`, `img-src 'self' data: blob:`, `media-src 'self' blob:`, `connect-src 'self'`, `worker-src 'self'`; `unsafe-inline`/`unsafe-eval` nur falls technisch unvermeidbar und dokumentiert).
-- `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=()`, `Cross-Origin-Opener-Policy: same-origin`, `X-Frame-Options: DENY` (Legacy).
-- `Cache-Control: no-store` für authentifizierte HTML-Seiten und sensible API-Antworten; gehashte statische Assets immutable; Bilder `private, max-age=86400` mit ETag.
-- `X-Robots-Tag: noindex, nofollow` + `robots.txt` mit `Disallow: /`.
-- HSTS (`max-age=31536000; includeSubDomains`, kein `preload` per Default) setzt nginx an der TLS-Terminierung.
-- Fehlerseiten in Produktion ohne Stacktraces; Logs enthalten niemals Passwörter, Tokens, TOTP-Codes, Cookies oder Bildinhalte. Auth-Events (Erfolg/Fehler, Setup, Passwort-/TOTP-Änderung, Reset) werden mit Zeit, Client-IP und Ereignis nach stdout geloggt.
+- Strict CSP (SvelteKit CSP with hashes, `default-src 'self'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`, `img-src 'self' data: blob:`, `media-src 'self' blob:`, `connect-src 'self'`, `worker-src 'self'`; `unsafe-inline`/`unsafe-eval` only if technically unavoidable and documented).
+- `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=()`, `Cross-Origin-Opener-Policy: same-origin`, `X-Frame-Options: DENY` (legacy).
+- `Cache-Control: no-store` for authenticated HTML pages and sensitive API responses; hashed static assets immutable; images `private, max-age=86400` with ETag.
+- `X-Robots-Tag: noindex, nofollow` + `robots.txt` with `Disallow: /`.
+- HSTS (`max-age=31536000; includeSubDomains`, no `preload` by default) set by nginx at TLS termination.
+- Error pages in production without stack traces; logs never contain passwords, tokens, TOTP codes, cookies or image contents. Auth events (success/failure, setup, password/TOTP change, reset) are logged to stdout with time, client IP and event.
 
-### 5.7 Weitere Härtung
+### 5.7 Further Hardening
 
-- XSS: Svelte-Auto-Escaping, kein `{@html}` mit Nutzerdaten, strikte CSP, kein SVG-Upload, Dateinamen nie aus Nutzereingaben.
-- Uploads: Auth + Origin-Check, Größenlimit pro Datei und Request, Magic-Byte-Prüfung, `sharp`-Re-Encode (entfernt Polyglots/Metadaten, begrenzt Dimensionen/Pixel), Zufallsdateinamen, kein Pfadnutzeranteil, Auslieferung nur über Auth-Route mit `nosniff`.
-- SQL-Injection: ausschließlich parametrisierte Drizzle-Queries; dynamische Sortierung nur über Whitelist-Enum.
-- Open Redirects: `next`/`redirectTo` nur relative interne Pfade (`/…`, nicht `//…`).
-- Abhängigkeiten: schlanke Dependency-Liste, `npm ci` im Build, Lockfile im Repo; `npm audit`/Dependabot optional als Entwickler-Check.
-- **Daten at rest:** SQLite und Fotos liegen unverschlüsselt unter `/config` (Dateirechte 99:100, Verzeichnisse 0700/Dateien 0600). Verschlüsselung mit einem Schlüssel auf demselben NAS bringt wenig; Schutz erfolgt über Host-/NAS-Zugriffskontrolle und verschlüsselte/offsite Backups. Das wird in `docs/SECURITY.md` klar benannt.
-- Keine Geheimnisse im Image oder Repo; `.env` ist ignoriert, `.env.example` enthält nur Platzhalter.
+- XSS: Svelte auto-escaping, no `{@html}` with user data, strict CSP, no SVG upload, filenames never from user input.
+- Uploads: Auth + origin check, size limit per file and request, magic-byte check, `sharp` re-encode (removes polyglots/metadata, limits dimensions/pixels), random filenames, no user-controlled path components, delivery only via auth route with `nosniff`.
+- SQL injection: exclusively parameterized Drizzle queries; dynamic sorting only via whitelist enum.
+- Open redirects: `next`/`redirectTo` only relative internal paths (`/…`, not `//…`).
+- Dependencies: lean dependency list, `npm ci` in build, lockfile in repo; `npm audit`/Dependabot optionally as developer check.
+- **Data at rest:** SQLite and photos are stored unencrypted under `/config` (file permissions 99:100, directories 0700/files 0600). Encryption with a key on the same NAS provides little benefit; protection comes from host/NAS access control and encrypted/offsite backups. This is clearly stated in `docs/SECURITY.md`.
+- No secrets in image or repo; `.env` is ignored, `.env.example` contains only placeholders.
 
 ---
 
-## 6. Deployment & Betrieb (Unraid)
+## 6. Deployment & Operation (Unraid)
 
 ### Container & Compose
 
-- `Dockerfile`: Multi-Stage (Deps → Build → Runtime), Produktionsabhängigkeiten gepruned, `tini` + `gosu`, Entrypoint-Skript, `EXPOSE 3000`, `VOLUME /config`, `HEALTHCHECK` gegen `http://127.0.0.1:3000/api/health`.
-- `compose.yaml` (Entwurf):
+- `Dockerfile`: Multi-stage (deps → build → runtime), production dependencies pruned, `tini` + `gosu`, entrypoint script, `EXPOSE 3000`, `VOLUME /config`, `HEALTHCHECK` against `http://127.0.0.1:3000/api/health`.
+- `compose.yaml` (draft):
 
 ```yaml
 services:
@@ -304,47 +304,47 @@ services:
       - no-new-privileges:true
 ```
 
-- `.env.example` mit dokumentierten Platzhaltern (`PUBLIC_ORIGIN=https://rack.example.tld`, `TRUSTED_PROXIES=192.168.1.10/32`, `RACK_TRACK_BIND_IP=<Unraid-LAN-IP>`).
-- Build/Start durch den Betreiber: `docker compose up -d --build`; Update: `git pull && docker compose up -d --build`.
-- Kein GHCR, keine Image-Pipeline, keine Secrets im Build-Kontext (`.dockerignore`).
+- `.env.example` with documented placeholders (`PUBLIC_ORIGIN=https://rack.example.tld`, `TRUSTED_PROXIES=192.168.1.10/32`, `RACK_TRACK_BIND_IP=<Unraid LAN IP>`).
+- Build/start by the operator: `docker compose up -d --build`; update: `git pull && docker compose up -d --build`.
+- No GHCR, no image pipeline, no secrets in build context (`.dockerignore`).
 
-### Unraid-Ablauf (Doku `docs/DEPLOY_UNRAID.md`)
+### Unraid Workflow (docs `docs/DEPLOY_UNRAID.md`)
 
-1. Repo auf Unraid klonen (z. B. `/mnt/user/docker/rack-track` oder Quellordner nach Wahl) und `.env` anlegen.
-2. nginx auf eigener LAN-IP: `deploy/nginx/rack-track.conf` + `cloudflare-real-ip.conf` einbinden, Upstream auf `<Unraid-IP>:3000`, TLS-Zertifikat (z. B. Cloudflare Origin Certificate) verwenden, `PUBLIC_ORIGIN` passend setzen.
-3. `TRUSTED_PROXIES` = nginx-LAN-IP/32; Port 3000 nur für nginx erreichbar machen (Bind-IP in `.env`, Firewall/VLAN).
-4. `docker compose up -d --build`; Container-Log öffnen, Setup-Code entnehmen; `https://rack.example.tld/setup` aufrufen und Admin + TOTP + Recovery-Codes einrichten.
-5. Backup: `/mnt/user/appdata/rack-track` über Unraid `appdata.backup` (Container gestoppt oder konsistenter Snapshot); zusätzlich JSON/ZIP-Export in der App. Restore: Container stoppen, Appdata-Ordner zurückkopieren, starten. Setup-Token existiert nach Abschluss nicht mehr.
-6. Auth-Reset: `docker compose exec rack-track rack-track-reset-auth` (genaue Syntax wird in README/Doku festgehalten).
-
----
-
-## 7. Tests & Abnahmekriterien
-
-### Automatisierte Tests
-
-- **Unit (Vitest):** Client-IP-Auflösung inkl. Spoofing-Fällen (untrusted Peer mit `X-Real-IP`/`CF-Connecting-IP`/`XFF`, XFF-Ketten, CIDR-Grenzen, IPv4-gemapptes IPv6, kaputte Header); Rate-Limit-Fenster; Passwort-Hash/Verify; TOTP (RFC-Testvektoren, ±1 Schritt, Replay abgelehnt); Recovery-Codes (einmalig, Hash); Session-Ablauf/Revoke; Zyklusprüfung Orte & Gegenstände; Barcode-Normalisierung/Label-URL-Parsing; CSV-Escaping + Formel-Injection-Schutz; Suchnormalisierung; Export-Manifest; Bilddatei-Aufräumen.
-- **Integration:** Setup → Login (Passwort + TOTP) → CRUD → Foto-Upload (Test-PNG mit EXIF/GPS → Ausgabe ohne Metadaten, WebP, Thumbnail) → Scan-Lookup → Export-ZIP-Inhalt → Auth-Reset; jeweils mit temporärer SQLite-DB und Temp-`/config`.
-- **E2E (Playwright):** Setup-Assistent, Login inkl. TOTP-Berechnung, Item-Lebenszyklus, Foto-Upload, Ortsbaum, Suche/Filter, Export-Download, Etikettendruck-Ansicht, Theme-Umschalter, mobile Viewports, Logout/Session-Invalidierung; Kamera in CI gemockt (Foto-Fallback + manuelle Eingabe werden real getestet).
-- **Container-Smoke-Test:** `docker build`, Start mit Temp-Volume und PUID/PGID, Healthcheck, Setup-Code im Log, Neustart-Persistenz, sauberer Stop (WAL-Checkpoint).
-- **Manuell auf echten Geräten:** Kamera-Scan Android Chrome + iOS Safari (live und Foto-Fallback), PWA-Installation, Kamera-Berechtigung, Zwei-Faktor-Login, Etikettendruck auf A4.
-
-### Abnahmekriterien (Definition of Done)
-
-1. Frischer Container startet, Setup-Code steht im Log, ohne Token ist kein Admin anlegbar; nach Setup ist `/setup` gesperrt.
-2. Login verlangt Passwort **und** TOTP (oder Recovery-Code); Fehlversuche werden limitiert; Sessions überleben Neustart; Logout/„Sign out everywhere“ funktionieren.
-3. Gegenstand mit allen Feldern, zwei Ortsfeldern, Status, Kategorie, Parent, bis zu 8 Fotos + Titelbild ist anlegbar, bearbeitbar, löschbar; Löschschutz und Zyklusprüfung greifen.
-4. Scanner findet Gegenstände per Barcode oder Etikett-QR, bietet bei unbekanntem Code „Create item“ an; Foto-Fallback und manuelle Eingabe funktionieren; Etiketten drucken sauber auf A4.
-5. Dashboard, Suche, Filter, Sortierung und Pagination funktionieren auf Mobil und Desktop; UI ist englisch, Dark Default + Light-Umschalter.
-6. CSV (gefiltert), JSON (vollständig) und ZIP (inkl. Fotos) exportieren korrekt und ohne Geheimnisse.
-7. App ist als PWA installierbar, Offline-Seite erscheint ohne Netz, keine Inventardaten im Cache.
-8. Direkter HTTP-Zugriff wird auf `PUBLIC_ORIGIN` umgeleitet; gefälschte Client-IP-Header von nicht vertrauten Peers werden ignoriert; Sicherheitsheader/CSP sind gesetzt.
-9. Container läuft mit Prozess als `99:100`, schreibt nur unter `/config`, besteht Healthcheck und ist per `docker compose up -d --build` startbar.
-10. README, `docs/DEPLOY_UNRAID.md`, `docs/SECURITY.md` und nginx-Beispiel sind vollständig und getestet.
+1. Clone repo on Unraid (e.g. `/mnt/user/docker/rack-track` or source folder of choice) and create `.env`.
+2. nginx on separate LAN IP: include `deploy/nginx/rack-track.conf` + `cloudflare-real-ip.conf`, upstream to `<Unraid IP>:3000`, use TLS certificate (e.g. Cloudflare Origin Certificate), set `PUBLIC_ORIGIN` accordingly.
+3. `TRUSTED_PROXIES` = nginx LAN IP/32; make port 3000 reachable only for nginx (bind IP in `.env`, firewall/VLAN).
+4. `docker compose up -d --build`; open container log, retrieve setup code; open `https://rack.example.tld/setup` and set up admin + TOTP + recovery codes.
+5. Backup: `/mnt/user/appdata/rack-track` via Unraid `appdata.backup` (container stopped or consistent snapshot); additionally JSON/ZIP export in the app. Restore: stop container, copy appdata folder back, start. Setup token no longer exists after completion.
+6. Auth reset: `docker compose exec rack-track rack-track-reset-auth` (exact syntax documented in README/docs).
 
 ---
 
-## 8. Projektstruktur & Umsetzungsreihenfolge
+## 7. Tests & Acceptance Criteria
+
+### Automated Tests
+
+- **Unit (Vitest):** Client IP resolution incl. spoofing cases (untrusted peer with `X-Real-IP`/`CF-Connecting-IP`/`XFF`, XFF chains, CIDR boundaries, IPv4-mapped IPv6, broken headers); rate limit windows; password hash/verify; TOTP (RFC test vectors, ±1 step, replay rejected); recovery codes (single-use, hash); session expiry/revoke; cycle check locations & items; barcode normalization/label URL parsing; CSV escaping + formula injection protection; search normalization; export manifest; image file cleanup.
+- **Integration:** Setup → login (password + TOTP) → CRUD → photo upload (test PNG with EXIF/GPS → output without metadata, WebP, thumbnail) → scan lookup → export ZIP content → auth reset; each with temporary SQLite DB and temp `/config`.
+- **E2E (Playwright):** Setup wizard, login incl. TOTP calculation, item lifecycle, photo upload, location tree, search/filter, export download, label print view, theme toggle, mobile viewports, logout/session invalidation; camera mocked in CI (photo fallback + manual input tested for real).
+- **Container smoke test:** `docker build`, start with temp volume and PUID/PGID, health check, setup code in log, restart persistence, clean stop (WAL checkpoint).
+- **Manual on real devices:** Camera scan Android Chrome + iOS Safari (live and photo fallback), PWA installation, camera permission, two-factor login, label printing on A4.
+
+### Acceptance Criteria (Definition of Done)
+
+1. Fresh container starts, setup code is in the log, no admin can be created without a token; after setup `/setup` is locked.
+2. Login requires password **and** TOTP (or recovery code); failed attempts are rate-limited; sessions survive restart; logout/"Sign out everywhere" work.
+3. Item with all fields, two location fields, status, category, parent, up to 8 photos + cover image can be created, edited, deleted; delete protection and cycle checks work.
+4. Scanner finds items by barcode or label QR, offers "Create item" for unknown code; photo fallback and manual input work; labels print cleanly on A4.
+5. Dashboard, search, filters, sorting and pagination work on mobile and desktop; UI is English, dark default + light toggle.
+6. CSV (filtered), JSON (full) and ZIP (incl. photos) export correctly and without secrets.
+7. App is installable as PWA, offline page appears without network, no inventory data in cache.
+8. Direct HTTP access is redirected to `PUBLIC_ORIGIN`; forged client IP headers from untrusted peers are ignored; security headers/CSP are set.
+9. Container runs with process as `99:100`, writes only under `/config`, passes health check and is startable via `docker compose up -d --build`.
+10. README, `docs/DEPLOY_UNRAID.md`, `docs/SECURITY.md` and nginx example are complete and tested.
+
+---
+
+## 8. Project Structure & Implementation Order
 
 ```text
 rack-track/
@@ -352,13 +352,13 @@ rack-track/
 │  ├─ app.css, app.html, hooks.server.ts
 │  ├─ lib/
 │  │  ├─ server/      # db, auth, session, totp, rate-limit, proxy, images, export, labels, …
-│  │  ├─ components/  # UI-Basis, ItemForm, PhotoManager, Scanner, LocationTree, …
-│  │  ├─ schemas/     # Zod-Schemas (client+server teilbar)
-│  │  └─ utils/       # Formatierung, Barcode-Normalisierung, Konstanten
+│  │  ├─ components/  # base UI, ItemForm, PhotoManager, Scanner, LocationTree, …
+│  │  ├─ schemas/     # Zod schemas (shared client+server)
+│  │  └─ utils/       # formatting, barcode normalization, constants
 │  └─ routes/         # (auth), (app), api/*
-├─ static/            # Icons, manifest.webmanifest, robots.txt
-├─ drizzle/           # SQL-Migrationen
-├─ scripts/           # reset-auth, ggf. Cloudflare-IP-Liste aktualisieren
+├─ static/            # icons, manifest.webmanifest, robots.txt
+├─ drizzle/           # SQL migrations
+├─ scripts/           # reset-auth, update Cloudflare IP list if needed
 ├─ deploy/nginx/      # rack-track.conf, cloudflare-real-ip.conf
 ├─ docs/              # PLAN.md, DEPLOY_UNRAID.md, SECURITY.md
 ├─ tests/             # unit, integration, e2e
@@ -367,26 +367,26 @@ rack-track/
 └─ README.md
 ```
 
-**Reihenfolge**
+**Order**
 
-1. **Fundament:** SvelteKit-Scaffold (TS strict, Tailwind, Lint/Test), Dockerfile/Entrypoint/Compose, Konfigurationsvalidierung, DB-Schema + Migrationen, Healthcheck.
-2. **Sicherheitskern:** Setup-Flow, Passwort/TOTP/Recovery, Sessions, CSRF/Origin, Rate-Limits, Trusted-Proxy-Resolver + Node-Wrapper, HTTPS-Zwang, Security-Header, Auth-Reset-CLI, Unit-Tests dafür.
-3. **Inventar:** Kategorien, Orte (Baum), Gegenstände CRUD, Hierarchie, Löschregeln, Suche/Filter/Sortierung/Pagination, Dashboard.
-4. **Fotos:** Upload-Pipeline, Titelbild, Galerie, Auth-Auslieferung, Cleanup.
-5. **Scanner & Etiketten:** `/scan`, `/api/scan`, Formular-Scan, QR-Labels/Druckansicht, Deep-Link `/i/[id]`.
-6. **Export, Settings, PWA & Design:** CSV/JSON/ZIP, Settings, Manifest/Service Worker/Offline, Theme, Feinschliff, Responsive/A11y.
-7. **Härtung & Doku:** Integration-/E2E-Tests, Container-Smoke-Test, nginx-Konfiguration, README/Unraid-/Security-Doku, finaler Review.
+1. **Foundation:** SvelteKit scaffold (TS strict, Tailwind, lint/test), Dockerfile/entrypoint/compose, configuration validation, DB schema + migrations, health check.
+2. **Security core:** Setup flow, password/TOTP/recovery, sessions, CSRF/origin, rate limits, trusted proxy resolver + Node wrapper, HTTPS enforcement, security headers, auth reset CLI, unit tests for these.
+3. **Inventory:** Categories, locations (tree), item CRUD, hierarchy, delete rules, search/filter/sort/pagination, dashboard.
+4. **Photos:** Upload pipeline, cover image, gallery, auth delivery, cleanup.
+5. **Scanner & labels:** `/scan`, `/api/scan`, form scan, QR labels/print view, deep link `/i/[id]`.
+6. **Export, settings, PWA & design:** CSV/JSON/ZIP, Settings, manifest/service worker/offline, theme, polish, responsive/a11y.
+7. **Hardening & docs:** Integration/E2E tests, container smoke test, nginx configuration, README/Unraid/security docs, final review.
 
 ---
 
-## 9. Bewusste Grenzen & spätere Optionen
+## 9. Deliberate Limits & Future Options
 
-- **Kein Offline-Inventar:** PWA ist installierbar und zeigt offline eine Hinweisseite; Bestandsdaten werden nie im Service-Worker-Cache gespeichert.
-- **Keine Verschlüsselung at rest** über Dateirechte/Host-Schutz hinaus (siehe 5.7); verschlüsselte Backups sind Betriebsaufgabe.
-- **Kein Live-Scan auf jedem Gerät garantiert:** iOS-Safari-Unterstützung für `BarcodeDetector` ist eingeschränkt; ZXing-Fallback und Foto-Aufnahme decken das ab. Reale Gerätetests sind Pflicht.
-- **SQLite** ist für einen Admin mit persönlichem Bestand ideal; keine horizontale Skalierung/Mehrbenutzer-Concurrency.
-- **Später denkbar:** Verleihstatus, Etikettendesigner, CSV-Import, Passkeys/WebAuthn, weitere Benutzer/Rollen, Wartungshistorie, Anhänge, Preise/Garantie, Standort-QR-Labels, optionaler GitHub-Actions-Check (ohne Image-Publishing).
+- **No offline inventory:** PWA is installable and shows a notice page offline; inventory data is never stored in the service worker cache.
+- **No encryption at rest** beyond file permissions/host protection (see 5.7); encrypted backups are an operational responsibility.
+- **No guaranteed live scan on every device:** iOS Safari support for `BarcodeDetector` is limited; ZXing fallback and photo capture cover this. Real device tests are mandatory.
+- **SQLite** is ideal for one admin with a personal inventory; no horizontal scaling/multi-user concurrency.
+- **Later conceivable:** Lending status, label designer, CSV import, passkeys/WebAuthn, additional users/roles, maintenance history, attachments, prices/warranty, location QR labels, optional GitHub Actions check (without image publishing).
 
-## 10. Freigabe
+## 10. Approval
 
-Dieser Plan ist die Grundlage für die Umsetzung. Nicht blockierende Feinheiten (exakte Bibliotheksversionen, Farbwerte, Label-Maße im Raster, Rate-Limit-Zahlen) werden beim Bauen konkretisiert und im Code dokumentiert. Größere Abweichungen werden vorher abgestimmt.
+This plan is the basis for implementation. Non-blocking details (exact library versions, color values, label dimensions in the grid, rate limit numbers) are finalized during development and documented in code. Larger deviations are coordinated beforehand.

@@ -1,21 +1,21 @@
-# RackTrack auf Unraid betreiben
+# Running RackTrack on Unraid
 
-Zielbild:
+Target architecture:
 
 ```text
-Internet → Cloudflare-Proxy → nginx (eigene LAN-IP, TLS) → RackTrack-Container auf Unraid
+Internet → Cloudflare proxy → nginx (dedicated LAN IP, TLS) → RackTrack container on Unraid
 ```
 
-RackTrack lauscht nur im LAN (Host-Port 3000, möglichst nur für die nginx-IP erreichbar). TLS endet am nginx; die App vertraut ausschließlich der konfigurierten nginx-IP und akzeptiert Weiterleitungsheader nur von dort.
+RackTrack listens only on the LAN (host port 3000, reachable only from the nginx IP if possible). TLS terminates at nginx; the app trusts only the configured nginx IP and accepts forwarding headers only from there.
 
-## 1. Voraussetzungen
+## 1. Prerequisites
 
-- Unraid mit Docker und Docker Compose (Compose Manager oder `docker compose` im Terminal)
-- nginx auf eigener LAN-IP (eigener Host/VM/Container mit eigener IP), TLS-Zertifikat für deine Domain (z. B. Cloudflare Origin Certificate bei „Full (strict)“)
-- Domain über Cloudflare-Proxy (empfohlen) oder direkte Portfreigabe auf nginx
-- Git auf Unraid (oder Repository als ZIP herunterladen); Images werden lokal gebaut – kein GHCR/Registry-Login nötig
+- Unraid with Docker and Docker Compose (Compose Manager or `docker compose` in the terminal)
+- nginx on its own LAN IP (dedicated host/VM/container with its own IP), TLS certificate for your domain (e.g. Cloudflare Origin Certificate with "Full (strict)")
+- Domain via Cloudflare proxy (recommended) or direct port forwarding to nginx
+- Git on Unraid (or download the repository as a ZIP); images are built locally – no GHCR/registry login required
 
-## 2. Dateien auf Unraid bereitstellen
+## 2. Provisioning files on Unraid
 
 ```bash
 mkdir -p /mnt/user/docker
@@ -25,57 +25,57 @@ cd rack-track
 cp .env.example .env
 ```
 
-`.env` anpassen:
+Adjust `.env`:
 
 ```dotenv
 PUBLIC_ORIGIN=https://rack.example.com
-TRUSTED_PROXIES=192.168.1.10/32        # LAN-IP deines nginx
+TRUSTED_PROXIES=192.168.1.10/32        # LAN IP of your nginx
 CLIENT_IP_HEADER=x-real-ip
-RACK_TRACK_BIND_IP=192.168.1.50        # LAN-IP deines Unraid-Hosts
+RACK_TRACK_BIND_IP=192.168.1.50        # LAN IP of your Unraid host
 RACK_TRACK_PORT=3000
 RACK_TRACK_APPDATA=/mnt/user/appdata/rack-track
 TZ=Europe/Berlin
 ```
 
-Wichtig:
+Important:
 
-- `PUBLIC_ORIGIN` muss exakt die öffentliche HTTPS-URL sein (ohne Pfad, ohne Slash am Ende).
-- `TRUSTED_PROXIES` enthält **nur** die IP(s) des nginx (CIDR, mehrere kommagetrennt). Keine Cloudflare-Ranges eintragen, wenn nginx davorsteht – die App vertraut nginx, nginx vertraut Cloudflare.
-- `RACK_TRACK_BIND_IP` auf die Unraid-LAN-IP setzen (nicht `0.0.0.0`), damit der Port nicht auf allen Interfaces lauscht. Zusätzlich per Firewall/VLAN den Zugriff auf Port 3000 nur für die nginx-IP erlauben.
-- Das Appdata-Verzeichnis wird beim ersten Start automatisch angelegt und dem Container-Benutzer `99:100` übergeben.
+- `PUBLIC_ORIGIN` must be exactly the public HTTPS URL (no path, no trailing slash).
+- `TRUSTED_PROXIES` contains **only** the IP(s) of nginx (CIDR, multiple comma-separated). Do not add Cloudflare ranges when nginx is in front – the app trusts nginx, nginx trusts Cloudflare.
+- Set `RACK_TRACK_BIND_IP` to the Unraid LAN IP (not `0.0.0.0`) so the port does not listen on all interfaces. Additionally, use a firewall/VLAN to allow access to port 3000 only from the nginx IP.
+- The appdata directory is created automatically on first start and chowned to the container user `99:100`.
 
-## 3. nginx konfigurieren
+## 3. Configure nginx
 
-Beispieldateien liegen unter `deploy/nginx/`:
+Example files are located under `deploy/nginx/`:
 
-- `cloudflare-real-ip.conf` → im `http {}`-Kontext einbinden (z. B. `/etc/nginx/conf.d/` oder Snippet-Include). Stellt bei Verbindungen von Cloudflare-IPs die echte Client-IP in `$remote_addr` wieder her.
-- `rack-track.conf` → Server-Block für deine Domain; darin ersetzen:
-  - `rack.example.com` → deine Domain
-  - Zertifikatspfade → dein Fullchain/Key (z. B. Cloudflare Origin Certificate)
-  - `http://192.168.1.50:3000` → Unraid-LAN-IP und Port
+- `cloudflare-real-ip.conf` → include in the `http {}` context (e.g. `/etc/nginx/conf.d/` or a snippet include). Restores the real client IP in `$remote_addr` for connections from Cloudflare IPs.
+- `rack-track.conf` → server block for your domain; replace:
+  - `rack.example.com` → your domain
+  - certificate paths → your fullchain/key (e.g. Cloudflare Origin Certificate)
+  - `http://192.168.1.50:3000` → Unraid LAN IP and port
 
 ```bash
-sudo nginx -t && sudo systemctl reload nginx   # bzw. Container/Proxy neu laden
+sudo nginx -t && sudo systemctl reload nginx   # or reload the container/proxy
 ```
 
-Die Beispielkonfiguration:
+The example configuration:
 
-- leitet HTTP (80) auf HTTPS (443) um,
-- setzt HSTS,
-- überschreibt `X-Real-IP`, `X-Forwarded-For`, `CF-Connecting-IP` und `X-Forwarded-Proto` mit den echten Werten (Client kann keine Header schmuggeln),
-- erlaubt Uploads bis 40 MB und streamt `/api/export` ungepuffert,
-- setzt `Host $http_host` (muss zu `PUBLIC_ORIGIN` passen).
+- redirects HTTP (80) to HTTPS (443),
+- sets HSTS,
+- overwrites `X-Real-IP`, `X-Forwarded-For`, `CF-Connecting-IP` and `X-Forwarded-Proto` with the real values (clients cannot smuggle headers),
+- allows uploads up to 40 MB and streams `/api/export` unbuffered,
+- sets `Host $http_host` (must match `PUBLIC_ORIGIN`).
 
-Cloudflare-Einstellungen: Proxy (orange Wolke) aktiv, SSL/TLS-Modus **Full (strict)**. Die Cloudflare-IP-Liste in `cloudflare-real-ip.conf` bei Gelegenheit mit <https://www.cloudflare.com/ips/> abgleichen (die App-Vertrauensliste bleibt davon unberührt, weil sie nur nginx vertraut).
+Cloudflare settings: Proxy (orange cloud) enabled, SSL/TLS mode **Full (strict)**. Occasionally compare the Cloudflare IP list in `cloudflare-real-ip.conf` with <https://www.cloudflare.com/ips/> (the app's trust list is unaffected because it trusts only nginx).
 
-## 4. Container bauen und starten
+## 4. Build and start the container
 
 ```bash
 docker compose up -d --build
 docker compose logs --tail=40 rack-track
 ```
 
-Beim ersten Start erscheint im Log der Setup-Token (auch unter `/mnt/user/appdata/rack-track/setup-token`):
+On first start, the setup token appears in the log (also at `/mnt/user/appdata/rack-track/setup-token`):
 
 ```text
 ============================================================
@@ -85,26 +85,26 @@ Beim ersten Start erscheint im Log der Setup-Token (auch unter `/mnt/user/appdat
 ============================================================
 ```
 
-Danach `https://rack.example.com/setup` öffnen und in vier Schritten einrichten:
+Then open `https://rack.example.com/setup` and complete setup in four steps:
 
-1. Setup-Token eingeben
-2. Admin-Benutzername + Passwort (min. 12 Zeichen)
-3. TOTP-QR mit Authenticator-App scannen und Code bestätigen
-4. 10 Recovery-Codes sicher speichern und bestätigen
+1. Enter setup token
+2. Admin username + password (min. 12 characters)
+3. Scan TOTP QR with authenticator app and confirm code
+4. Securely save 10 recovery codes and confirm
 
-Nach Abschluss wird `/mnt/user/appdata/rack-track/setup-token` gelöscht und `/setup` ist gesperrt. Der erste Login erfolgt über Benutzername, Passwort und TOTP.
+After completion, `/mnt/user/appdata/rack-track/setup-token` is deleted and `/setup` is locked. The first login is via username, password and TOTP.
 
-> Falls die App direkt per HTTP aufgerufen wird (z. B. `http://192.168.1.50:3000`), leitet sie auf `PUBLIC_ORIGIN` um. Direkte Aufrufe mit falschem Host liefern `421`, ohne HTTPS-Header vom Trusted Proxy `308`/`403`.
+> If the app is accessed directly via HTTP (e.g. `http://192.168.1.50:3000`), it redirects to `PUBLIC_ORIGIN`. Direct requests with the wrong host return `421`; without the HTTPS header from the trusted proxy `308`/`403`.
 
-## 5. MCP / API-Keys freischalten (optional)
+## 5. Enable MCP / API keys (optional)
 
-1. In RackTrack als Admin anmelden.
-2. **Settings → MCP & API keys** öffnen.
-3. Key-Namen vergeben (z. B. `Claude Desktop`) → **Generate key** → Key sofort kopieren (wird nur einmal angezeigt).
-4. Endpoint `https://rack.example.com/mcp` mit `Authorization: Bearer rtk_…` im MCP-Client eintragen.
-5. Bei Verlust/Missbrauch in den Settings **Revoke** klicken – sofortige Sperre.
+1. Sign in to RackTrack as admin.
+2. Open **Settings → MCP & API keys**.
+3. Enter a key name (e.g. `Claude Desktop`) → **Generate key** → copy the key immediately (shown only once).
+4. Add endpoint `https://rack.example.com/mcp` with `Authorization: Bearer rtk_…` to your MCP client.
+5. If lost/misused, click **Revoke** in the settings – blocks access immediately.
 
-Details, Tool-Liste (Lesen + Schreiben) und Client-Beispiele: [`MCP.md`](MCP.md). Es sind keine zusätzlichen nginx-Regeln nötig; `/mcp` läuft durch den bestehenden Proxy (POST, HTTPS, Host-Prüfung).
+Details, tool list (read + write) and client examples: [`MCP.md`](MCP.md). No additional nginx rules are required; `/mcp` runs through the existing proxy (POST, HTTPS, host check).
 
 ## 6. Updates
 
@@ -115,66 +115,66 @@ docker compose up -d --build
 docker compose logs --tail=30 rack-track
 ```
 
-- Datenbank-Migrationen laufen beim Start automatisch. Vor ausstehenden Migrationen wird ein konsistenter DB-Snapshot unter `/mnt/user/appdata/rack-track/backups/pre-migration-<timestamp>.sqlite` abgelegt (die letzten 3 bleiben erhalten).
-- Der Container bleibt bei `restart: unless-stopped`; nach dem Neustart bleiben Admin, Sessions, API-Keys und Daten erhalten.
+- Database migrations run automatically on startup. Before pending migrations, a consistent DB snapshot is saved to `/mnt/user/appdata/rack-track/backups/pre-migration-<timestamp>.sqlite` (the last 3 are retained).
+- The container keeps `restart: unless-stopped`; after a restart, admins, sessions, API keys and data are preserved.
 
 ## 7. Backup & Restore
 
-**Vollbackup (empfohlen):**
+**Full backup (recommended):**
 
-1. Container stoppen: `docker compose stop rack-track` (oder Unraid `appdata.backup` mit Container-Stopp nutzen).
-2. `/mnt/user/appdata/rack-track` komplett sichern (enthält `db/racktrack.sqlite`, `uploads/`, `backups/`, ggf. `setup-token`).
-3. Container starten: `docker compose start rack-track`.
+1. Stop the container: `docker compose stop rack-track` (or use Unraid `appdata.backup` with container stop).
+2. Back up `/mnt/user/appdata/rack-track` completely (contains `db/racktrack.sqlite`, `uploads/`, `backups/`, possibly `setup-token`).
+3. Start the container: `docker compose start rack-track`.
 
-**Restore:** Container stoppen, Appdata-Ordner durch das Backup ersetzen, Container starten. Rechte werden beim Start auf `99:100` gesetzt.
+**Restore:** Stop the container, replace the appdata folder with the backup, start the container. Permissions are set to `99:100` on startup.
 
-**Logischer Export in der App:** Settings → Export & Backup: JSON (alle Daten ohne Fotos/Geheimnisse), ZIP (inkl. aller Fotos) und CSV. Fotos sind im ZIP der gespeicherten WebP-Varianten (max. 2048 px + Thumbnail) enthalten.
+**Logical export in the app:** Settings → Export & Backup: JSON (all data without photos/secrets), ZIP (including all photos) and CSV. In the ZIP, photos are the stored WebP variants (max. 2048 px + thumbnail).
 
-**Hinweis:** Daten liegen unverschlüsselt unter `/config` (Dateirechte nur für `99:100`, Verzeichnisse 700/Dateien 600). Backups entsprechend schützen (verschlüsselt/offsite). API-Keys liegen nur als SHA-256-Hash in der DB.
+**Note:** Data is stored unencrypted under `/config` (file permissions only for `99:100`, directories 700/files 600). Protect backups accordingly (encrypted/offsite). API keys are stored only as SHA-256 hashes in the DB.
 
-## 8. Auth-Reset (Passwort, TOTP, Recovery-Codes oder API-Keys verloren/kompromittiert)
+## 8. Auth reset (password, TOTP, recovery codes or API keys lost/compromised)
 
 ```bash
 docker compose exec rack-track rack-track-reset-auth
 docker compose logs --tail=30 rack-track
 ```
 
-Der Befehl läuft als `99:100` und entfernt:
+The command runs as `99:100` and removes:
 
-- Admin-Konto, TOTP-Secret, Recovery-Codes, Sessions, 2FA-Challenges, Rate-Limits
-- **alle API-Keys** (MCP-Zugriff sofort tot)
-- die Setup-Token-Datei
+- Admin account, TOTP secret, recovery codes, sessions, 2FA challenges, rate limits
+- **all API keys** (MCP access is immediately dead)
+- the setup token file
 
-Erhalten bleiben: Items, Orte, Kategorien, Fotos und Backup-Snapshots. Danach `/setup` im Browser öffnen; der neue Setup-Token wird beim Aufruf (und ggf. nach Neustart) im Container-Log ausgegeben. Setup erneut durchlaufen.
+Preserved: items, locations, categories, photos and backup snapshots. Then open `/setup` in the browser; the new setup token is output in the container log on access (and after restart if needed). Run setup again.
 
-## 9. Betrieb prüfen & Fehlerbehebung
+## 9. Operations check & troubleshooting
 
-| Symptom | Ursache / Lösung |
+| Symptom | Cause / Solution |
 |---|---|
-| Container startet nicht, Log: `PUBLIC_ORIGIN is required` / `TRUSTED_PROXIES is required` | `.env` unvollständig; `docker compose up -d` neu ausführen |
-| Endlos-Redirect oder `308` auf `PUBLIC_ORIGIN` | nginx sendet kein `X-Forwarded-Proto: https` oder `TRUSTED_PROXIES` passt nicht zur tatsächlichen nginx-Quell-IP |
-| `421 Misdirected Request` | `Host`-Header passt nicht zu `PUBLIC_ORIGIN` (nginx `proxy_set_header Host $http_host;` prüfen) |
-| `403 Invalid origin` bei Login/Formularen | `PUBLIC_ORIGIN` ≠ tatsächliche Browser-Origin (Schema/Host/Port) |
-| Browser zeigt „Bitte HTTPS“ / Redirect | Direktaufruf `http://…:3000` – App ist absichtlich nur über HTTPS hinter nginx nutzbar |
-| MCP `401 Unauthorized` | Key fehlt/falsch/widerrufen; neuen Key in Settings erzeugen; Header `Authorization: Bearer rtk_…` |
-| MCP `403 Setup required` | Setup noch nicht abgeschlossen |
-| Healthcheck „unhealthy“ | Port/Host in Container geändert; Healthcheck nutzt `PORT`/`HOST`; Standard `3000`/`0.0.0.0` belassen |
-| Fotos werden abgelehnt | Max. 12 MB pro Foto, max. 8 Fotos pro Item; JPEG/PNG/WebP/HEIC; keine SVGs |
-| Backup nach Stromausfall | Container stoppen und starten; SQLite-WAL wird beim Öffnen automatisch wiederhergestellt; vor Migrationen werden Snapshots angelegt |
+| Container does not start, log: `PUBLIC_ORIGIN is required` / `TRUSTED_PROXIES is required` | `.env` incomplete; run `docker compose up -d` again |
+| Endless redirect or `308` to `PUBLIC_ORIGIN` | nginx does not send `X-Forwarded-Proto: https` or `TRUSTED_PROXIES` does not match the actual nginx source IP |
+| `421 Misdirected Request` | `Host` header does not match `PUBLIC_ORIGIN` (check nginx `proxy_set_header Host $http_host;`) |
+| `403 Invalid origin` on login/forms | `PUBLIC_ORIGIN` ≠ actual browser origin (scheme/host/port) |
+| Browser shows "HTTPS required" / redirect | Direct access to `http://…:3000` – the app is intentionally usable only via HTTPS behind nginx |
+| MCP `401 Unauthorized` | Key missing/wrong/revoked; generate a new key in Settings; header `Authorization: Bearer rtk_…` |
+| MCP `403 Setup required` | Setup not completed yet |
+| Healthcheck "unhealthy" | Port/host changed in container; healthcheck uses `PORT`/`HOST`; keep default `3000`/`0.0.0.0` |
+| Photos rejected | Max. 12 MB per photo, max. 8 photos per item; JPEG/PNG/WebP/HEIC; no SVGs |
+| Backup after power outage | Stop and start the container; SQLite WAL is restored automatically on open; snapshots are created before migrations |
 
-Healthcheck manuell im Container:
+Healthcheck manually in the container:
 
 ```bash
 docker compose exec rack-track node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>r.text()).then(console.log)"
 ```
 
-## 10. Netzwerk- & Sicherheitscheckliste
+## 10. Network & security checklist
 
-- [ ] `PUBLIC_ORIGIN` ist HTTPS und entspricht der nginx-Domain.
-- [ ] `TRUSTED_PROXIES` enthält nur die nginx-LAN-IP(/CIDR).
-- [ ] Port 3000 ist nur von der nginx-IP erreichbar (Bind-IP + Firewall/VLAN).
-- [ ] Cloudflare SSL/TLS = Full (strict), HSTS im nginx aktiv.
-- [ ] `/setup` ist nach der Einrichtung nicht mehr erreichbar; Setup-Token-Datei gelöscht.
-- [ ] Recovery-Codes offline gespeichert; TOTP auf dem Handy eingerichtet.
-- [ ] API-Keys nur so viele wie nötig; bei Verlust sofort widerrufen.
-- [ ] Appdata-Backup getestet (Restore einmal probeweise).
+- [ ] `PUBLIC_ORIGIN` is HTTPS and matches the nginx domain.
+- [ ] `TRUSTED_PROXIES` contains only the nginx LAN IP (/CIDR).
+- [ ] Port 3000 is reachable only from the nginx IP (bind IP + firewall/VLAN).
+- [ ] Cloudflare SSL/TLS = Full (strict), HSTS active in nginx.
+- [ ] `/setup` is no longer reachable after setup; setup token file deleted.
+- [ ] Recovery codes stored offline; TOTP set up on phone.
+- [ ] Only as many API keys as necessary; revoke immediately if lost.
+- [ ] Appdata backup tested (restore once as a trial).
