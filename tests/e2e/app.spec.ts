@@ -328,6 +328,10 @@ test('RackTrack end-to-end workflow', async ({ page, request }) => {
 	await page.goto('/settings');
 	await page.waitForLoadState('networkidle');
 	await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
+	// AI assistant defaults to disabled and cannot be toggled without server config.
+	await expect(page.getByRole('heading', { name: 'AI assistant' })).toBeVisible();
+	await expect(page.getByRole('switch', { name: 'Enable AI assistant' })).toBeDisabled();
+	await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'AI Chat' })).toHaveCount(0);
 	await fillStable(page, '#new-category', 'Lab Gear');
 	await submitAndWait(page, page.locator('form[action="?/createCategory"] button[type="submit"]'));
 	await expect(page.locator('.alert-success')).toContainText('Category created.');
@@ -452,6 +456,12 @@ test('RackTrack end-to-end workflow', async ({ page, request }) => {
 	await expect(page).toHaveURL(`${ORIGIN}/items`);
 	await expect(page.getByRole('heading', { name: 'Inventory' })).toBeVisible();
 	await expect(page.locator('main')).toContainText('Qty 2');
+	await expect(page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('link', { name: 'AI Chat' })).toHaveCount(0);
+
+	// Direct visit to /chat explains how to configure the assistant when disabled.
+	await page.goto('/chat');
+	await expect(page.getByRole('heading', { name: 'AI Chat' })).toBeVisible();
+	await expect(page.locator('main')).toContainText('AI provider is not configured');
 
 	const manifestResponse = await request.get('/manifest.webmanifest');
 	expect(manifestResponse.ok()).toBe(true);

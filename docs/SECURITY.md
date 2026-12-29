@@ -31,7 +31,7 @@ There is exactly **one admin account** and no registration, no invitations, no e
 | 2FA challenge | After a correct password, short-lived one-time token (5 min, HttpOnly cookie, DB hash), max. 5 attempts, then invalid |
 | Step-up in settings | Password/TOTP change, recovery codes, TOTP reset and username change require re-authentication; TOTP replay protection is active; failed attempts are rate-limited per IP (8/15 min) |
 | Sessions | 256-bit random token, only SHA-256 hash stored in DB; cookie `__Host-racktrack_session` (HttpOnly, Secure, SameSite=Lax, Path=/, no Domain) in production; 30 days rolling (extension max. 1×/day); logout/revoke effective immediately; password/TOTP change invalidates all other sessions |
-| Rate limits | Persistent in SQLite: login 10/15 min, OTP 10/15 min, setup 5/15 min, step-up 8/15 min (each with 15-min lockout); additionally challenge max. 5 attempts; old counters are cleaned up |
+| Rate limits | Persistent in SQLite: login 10/15 min, OTP 10/15 min, setup 5/15 min, step-up 8/15 min, AI chat 40/10 min (5-min lockout for chat); additionally challenge max. 5 attempts; old counters are cleaned up |
 | Auth reset | CLI `rack-track-reset-auth` (runs as `99:100`) deletes admin, TOTP, recovery codes, sessions, challenges, rate limits **and all API keys**; inventory is preserved; new setup token is generated/logged on the next `/setup` access |
 | Logging | Structured JSON events (time, event, IP, username/key ID if applicable) to stdout; never passwords, TOTP codes, session/setup tokens, API keys or recovery codes |
 
@@ -62,6 +62,7 @@ Known limitation: TOTP codes are accepted globally only once per time step. Afte
   - Domain errors are returned as a tool result with `isError: true`, not as a stack trace.
 - **Read-only vs. write:** Write tools are annotated with `readOnlyHint=false`, `delete_item` additionally with `destructiveHint=true`. Clients can require confirmation of tool calls before execution; RackTrack does not enforce client-side confirmation.
 - **No key scopes:** All keys have full access to the inventory (read + write). Recommendation: one key per client to allow targeted revocation. No separate rate limit per key (keys are 256 bits random; revoke on misuse).
+- **In-app AI assistant (optional):** Disabled by default and toggled in admin Settings; unavailable unless `AI_API_URL` is configured server-side. The browser only talks to `/api/chat`; `AI_API_KEY` never leaves the server and is redacted from logs/errors. Tools run in-process via the same MCP server with a synthetic key ID (`ai-chat`); **`delete_item` is filtered out and blocked**. New chat requests require the admin session, pass CSRF/origin checks and are rate-limited (40/10 min per IP, 5-min lockout). Provider requests are bounded by a 60 s timeout, max. 8 tool rounds per turn, and bounded conversation/tool-output sizes.
 
 ## 5. File Uploads & Image Delivery
 
@@ -71,6 +72,7 @@ Known limitation: TOTP codes are accepted globally only once per time step. Afte
 - Storage under `/config/uploads/items/<itemId>/<imageId>-full.webp` or `-thumb.webp` with mode 0600/0700.
 - Delivery exclusively via `/api/images/[id]?variant=thumb|full` after session check; `Cache-Control: private, max-age=86400`, ETag, `Content-Type: image/webp`, `nosniff`. No static serving of `/config`.
 - When deleting an item/image, the DB entry and files are removed; orphaned files are cleaned up on item deletion.
+- **Chat photos:** uploaded via authenticated, CSRF-protected `POST /api/chat`; max. 4 photos per message, 6 MB per photo (base64 length and byte limits), same allowed formats and pixel limit as item photos, normalized to WebP up to 1600 px with EXIF/GPS stripped. Stored under `/config/uploads/chat/<conversationId>/<imageId>.webp` with 0600/0700 permissions, served only via authenticated `/api/chat/images/[id]` with ETag and `Cache-Control: private, max-age=86400`. Deleting a conversation removes the SQLite rows and the conversation's image directory.
 
 ## 6. Database, Export & Data at Rest
 
@@ -80,11 +82,11 @@ Known limitation: TOTP codes are accepted globally only once per time step. Afte
 - **Exports:** CSV (UTF-8 BOM, semicolon) with protection against formula injection (cells starting with `= + - @ Tab CR` get a leading `'`) and correct quoting; JSON contains no password/TOTP/recovery/session/API key data; ZIP contains JSON, CSV, manifest and photos. Downloads only with a valid session, `Content-Disposition: attachment`, `Cache-Control: no-store`.
 - **Data at rest:** SQLite, photos and backups are **not** encrypted. Protection relies on host/NAS access control, file permissions (`99:100`, 0700/0600) and encrypted/offsite backups. App-level encryption with a key on the same NAS provides only limited additional benefit and is deliberately not part of the MVP.
 - **Backups:** Unraid `appdata.backup` with the container stopped, or manual stop + copy of `/mnt/user/appdata/rack-track`; before DB migrations an automatic snapshot under `/config/backups/` (max. 3). Protect unencrypted backups accordingly.
-- **Logs:** Auth events, setup, sessions, step-up, API key creation/revocation and MCP mutations are written as JSON to stdout. No secrets, no note contents, no search queries.
+- **Logs:** Auth events, setup, sessions, step-up, API key creation/revocation, MCP mutations, AI toggles and AI chat/tool outcomes (tool name, success, counts, conversation ID, username) are written as JSON to stdout. No secrets, API keys, note contents, message contents, search queries or image data.
 
 ## 7. Dependencies & Supply Chain
 
-- Maintained main dependencies: SvelteKit 2.70, Svelte 5, Vite 7, TypeScript 5.9, Zod 4.6, better-sqlite3 13, sharp 0.35, @node-rs/argon2 2.2, otpauth 9.6, @zxing/browser 0.2, jsqr 1.4 (QR photo fallback), fflate 0.8 (ZIP streaming without transitive glob dependencies), @modelcontextprotocol/server 2.5, qrcode, lucide/svelte, Fontsource (bundled locally).
+- Maintained main dependencies: SvelteKit 2.70, Svelte 5, Vite 7, TypeScript 5.9, Zod 4.6, better-sqlite3 13, sharp 0.35, @node-rs/argon2 2.2, otpauth 9.6, @zxing/browser 0.2, jsqr 1.4 (QR photo fallback), fflate 0.8 (ZIP streaming without transitive glob dependencies), @modelcontextprotocol/server 2.5, @modelcontextprotocol/client 2.5 (runtime dependency for the in-process AI/MCP bridge), qrcode, lucide/svelte, Fontsource (bundled locally).
 - `package-lock.json` is checked in; the Docker build uses `npm ci`. `.npmrc` sets `ignore-scripts=true`: native modules (`better-sqlite3`, `sharp`, `@node-rs/argon2`) and `esbuild` ship prebuilt platform binaries, so no package install scripts need to run during `npm install`/`npm ci`.
 - No runtime CDNs, analytics or telemetry. Scanning and QR detection run entirely in the browser; ZXing is loaded lazily from the app's own bundle.
 - `npm audit` results and further checks: see [`AUDIT.md`](AUDIT.md).
@@ -98,8 +100,9 @@ Known limitation: TOTP codes are accepted globally only once per time step. Afte
 5. **Browser camera:** Live scanning depends on browser support (`BarcodeDetector` or ZXing fallback); photo fallback and manual entry are always available. Real-device tests on Android/iOS are pending.
 6. **Docker/container:** The container build was tested in the development environment without Docker (static check + production smoke test of `server.mjs`); build once on Unraid and check healthcheck/logs before going live.
 7. **MCP protocol:** The endpoint runs on the official SDK v2; modern (2026-07-28) and 2025 clients are tested. Older clients that strictly expect `initialize` with a session ID are deliberately not supported (stateless operation).
+8. **External AI provider:** When the optional assistant is enabled, conversation excerpts, tool results and recent chat photos are sent to the configured third-party provider over HTTPS (or the configured URL) and are subject to that provider's retention/privacy terms. Keep `AI_API_URL` on HTTPS, use a dedicated API key and turn the assistant off when not needed. The assistant can create/update inventory and attach photos but cannot delete items.
 
 ## 9. Reporting / Responding to Incidents
 
-- Suspicious activity: check container logs (`docker compose logs rack-track`) for `auth.*`, `mcp.auth.failed`, `mcp.apikey.*`, `mcp.item.*`.
+- Suspicious activity: check container logs (`docker compose logs rack-track`) for `auth.*`, `mcp.auth.failed`, `mcp.apikey.*`, `mcp.item.*`, `ai.chat.*`, `ai.tool.*`, `ai.toggled`.
 - Suspected compromise: change admin password and TOTP in settings (invalidates other sessions), revoke all API keys, run `rack-track-reset-auth` (also deletes all sessions/keys), restore appdata from a clean backup, check nginx/Cloudflare logs.

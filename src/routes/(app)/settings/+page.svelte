@@ -1,5 +1,6 @@
 <script lang="ts">
 	import {
+		Bot,
 		Check,
 		CircleCheck,
 		CircleExclamationPoint,
@@ -85,7 +86,9 @@
 	<div>
 		<p class="mono text-xs font-semibold uppercase tracking-[0.2em] text-accent">Account & data</p>
 		<h1 class="page-title mt-1">Settings</h1>
-		<p class="page-subtitle mt-1">Login, two-factor authentication, sessions, categories and exports.</p>
+		<p class="page-subtitle mt-1">
+			Login, two-factor authentication, sessions, AI assistant, categories and exports.
+		</p>
 	</div>
 
 	{#if successMessage}
@@ -317,6 +320,92 @@
 
 		<div class="space-y-5">
 			<section class="card p-5 sm:p-6">
+				<div class="flex items-start justify-between gap-3">
+					<div class="flex items-center gap-2 text-accent">
+						<Bot size={18} aria-hidden="true" />
+						<h2 class="section-title text-fg">AI assistant</h2>
+					</div>
+					<span
+						class="badge {!data.ai.configured
+							? 'badge-defective'
+							: data.ai.enabled
+								? 'badge-in_use'
+								: 'badge-retired'}"
+					>
+						{!data.ai.configured ? 'Not configured' : data.ai.enabled ? 'Enabled' : 'Disabled'}
+					</span>
+				</div>
+				<p class="mt-2 text-sm text-muted">
+					Optional in-app chat assistant with photo attachment and access to the same inventory tools
+					as MCP. The provider is configured server-side via environment variables; the API key is
+					never sent to the browser.
+				</p>
+
+				<dl class="mt-4 grid gap-2 rounded-xl border border-line bg-bg-elevated p-3.5 text-xs">
+					<div class="flex items-baseline justify-between gap-3">
+						<dt class="shrink-0 text-faint">Endpoint</dt>
+						<dd class="mono min-w-0 break-all text-right text-muted">
+							{data.ai.apiUrlDisplay ?? 'Not set'}
+						</dd>
+					</div>
+					<div class="flex items-baseline justify-between gap-3">
+						<dt class="shrink-0 text-faint">Model</dt>
+						<dd class="mono min-w-0 break-all text-right text-muted">
+							{data.ai.model ?? 'Provider default'}
+						</dd>
+					</div>
+					<div class="flex items-baseline justify-between gap-3">
+						<dt class="shrink-0 text-faint">API key</dt>
+						<dd class="text-right text-muted">{data.ai.hasKey ? 'Configured' : 'Not set'}</dd>
+					</div>
+				</dl>
+
+				{#if !data.ai.configured}
+					<div class="alert alert-warn mt-4 text-xs">
+						<CircleExclamationPoint size={15} aria-hidden="true" />
+						<span>
+							Set <code class="mono">AI_API_URL</code> (OpenAI-compatible endpoint, e.g. Gemini or
+							OpenAI), optionally <code class="mono">AI_MODEL</code> and
+							<code class="mono">AI_API_KEY</code> in <code class="mono">.env</code>, then restart
+							the container. See <code class="mono">.env.example</code>.
+						</span>
+					</div>
+				{/if}
+
+				<form method="POST" action="?/toggleAi" class="mt-4 flex flex-wrap items-center gap-3">
+					<input type="hidden" name="enabled" value={data.ai.enabled ? 'false' : 'true'} />
+					<button
+						type="submit"
+						class="ai-switch"
+						role="switch"
+						aria-checked={data.ai.enabled}
+						aria-label={data.ai.enabled ? 'Disable AI assistant' : 'Enable AI assistant'}
+						disabled={!data.ai.configured}
+					>
+						<span class="ai-switch-thumb"></span>
+					</button>
+					<span class="text-sm font-medium">{data.ai.enabled ? 'Enabled' : 'Disabled'}</span>
+					{#if data.ai.configured && data.ai.enabled}
+						<a href="/chat" class="btn btn-secondary btn-sm ml-auto">
+							<Bot size={14} aria-hidden="true" /> Open AI Chat
+						</a>
+					{/if}
+				</form>
+				{#if !data.ai.configured}
+					<p class="hint">
+						The toggle becomes available once an AI provider endpoint is configured and RackTrack
+						has been restarted.
+					</p>
+				{:else}
+					<p class="hint">
+						When enabled, an <strong class="text-muted">AI Chat</strong> entry appears in the
+						navigation. The assistant can read and modify inventory via MCP tools (item deletion is
+						disabled there).
+					</p>
+				{/if}
+			</section>
+
+			<section class="card p-5 sm:p-6">
 				<div class="flex items-center gap-2 text-accent">
 					<KeyRound size={18} aria-hidden="true" />
 					<h2 class="section-title text-fg">MCP &amp; API keys</h2>
@@ -533,5 +622,39 @@
 	}
 	.category-edit[open] {
 		flex-basis: 100%;
+	}
+	.ai-switch {
+		display: inline-flex;
+		align-items: center;
+		width: 2.85rem;
+		height: 1.65rem;
+		padding: 0.16rem;
+		border-radius: 999px;
+		border: 1px solid var(--line-strong);
+		background: var(--surface-2);
+		transition:
+			background-color 0.15s ease,
+			border-color 0.15s ease;
+	}
+	.ai-switch[aria-checked='true'] {
+		background: var(--accent);
+		border-color: var(--accent);
+	}
+	.ai-switch:disabled {
+		opacity: 0.55;
+		cursor: not-allowed;
+	}
+	.ai-switch-thumb {
+		display: block;
+		width: 1.15rem;
+		height: 1.15rem;
+		border-radius: 999px;
+		background: var(--fg);
+		box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+		transition: transform 0.15s ease, background-color 0.15s ease;
+	}
+	.ai-switch[aria-checked='true'] .ai-switch-thumb {
+		transform: translateX(1.18rem);
+		background: var(--accent-fg);
 	}
 </style>

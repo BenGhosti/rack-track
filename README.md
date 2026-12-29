@@ -33,8 +33,9 @@ It is built for a single admin account, protected by **password + TOTP + recover
 - **Printable QR labels** — simple A4 sheet (3 × 8 labels) with QR code, name and item ID; scanning a label opens the item after sign-in.
 - **Search, filters, exports** — full-text search across item fields, category, locations and parent names; filters for status, category, usage/storage location (including sub-locations); CSV (filtered) and JSON/ZIP export (including photos).
 - **MCP server with read & write access** — expose your inventory to Claude, VS Code, Cursor or any MCP-capable client. API keys are created and revoked in the admin UI; only hashes are stored.
+- **Optional in-app AI assistant** — enable it in Settings and chat with your inventory through the same MCP tools. Works with any OpenAI-compatible provider (including Gemini), supports multi-turn chat and up to 4 photos per message; photos can be auto-attached to a newly created item. Disabled by default and configured server-side via `.env`.
 - **Security by default** — single admin, Argon2id passwords, TOTP with replay protection, hashed session tokens, rate limiting, CSRF/origin checks, strict CSP with hash-only scripts, trusted-proxy-aware client IP resolution and HTTPS-only production mode.
-- **No external runtime dependencies** — no CDNs, analytics, telemetry or third-party requests; fonts, icons, QR generation and barcode decoding are bundled locally.
+- **No external runtime dependencies** — no CDNs, analytics, telemetry or third-party requests; fonts, icons, QR generation and barcode decoding are bundled locally. (The optional AI assistant only contacts the provider endpoint you configure.)
 - **English UI**, dark theme by default with a light theme toggle, responsive desktop and mobile layouts, installable PWA with offline fallback page.
 
 ---
@@ -85,6 +86,9 @@ For a complete Unraid walkthrough (nginx, Cloudflare Origin Certificate / Full s
 | `PORT` / `HOST` | no | Default `3000` / `0.0.0.0` (host port mapping handled by Compose) |
 | `PUID` / `PGID` / `UMASK` | no | Default `99` / `100` / `077` |
 | `TZ` | no | Timezone for logs/container, e.g. `Europe/Berlin` |
+| `AI_API_URL` | no | OpenAI-compatible API base URL or full `/chat/completions` endpoint (e.g. `https://generativelanguage.googleapis.com/v1beta/openai` for Gemini or `https://api.openai.com/v1`). Empty = AI assistant unavailable |
+| `AI_MODEL` | no | Model name. Optional for providers with a default; defaults to `gemini-2.5-flash-lite` for `generativelanguage.googleapis.com` |
+| `AI_API_KEY` | no | API key sent server-side as `Authorization: Bearer …`. Never exposed to the browser; omit for local endpoints without auth |
 
 Production must run via `docker compose` / `node server.mjs` (the wrapper captures the real socket peer IP and overwrites the internal peer header, so forwarding headers cannot be spoofed). `BODY_SIZE_LIMIT=40M` and `NODE_ENV=production` are set by the container image.
 
@@ -161,16 +165,29 @@ Keys can be revoked immediately at any time; auth reset removes all keys. Full r
 
 ---
 
+## Optional in-app AI assistant
+
+RackTrack can optionally provide a mobile-first chat page (`/chat`) that uses the same inventory tools as MCP:
+
+1. Configure an OpenAI-compatible provider in `.env` (`AI_API_URL`, optionally `AI_MODEL` and `AI_API_KEY`) and restart the container. `.env.example` includes Gemini and OpenAI examples. `compose.yaml` passes these variables through to the container.
+2. Sign in as admin and open **Settings → AI assistant**. The card shows the configured endpoint and model (never the API key). Turn the assistant **on**.
+3. Open **AI Chat** in the navigation. Ask about inventory, update items or attach up to 4 photos (JPEG/PNG/WebP/HEIC/AVIF, re-encoded to WebP without EXIF/GPS) and ask the assistant to create an item. When the assistant creates an item from photos in the same message, RackTrack automatically attaches those photos to the new item.
+
+The in-app assistant runs MCP tools in-process, so no API key is needed for it. `delete_item` is intentionally hidden and blocked; use the web UI to delete items. Conversations, messages, tool summaries and chat photos are stored in RackTrack's SQLite database and `/config/uploads/chat/`; chat photos are served only through the authenticated `/api/chat/images/[id]` endpoint. AI requests are rate-limited (40 per 10 minutes per IP) and the assistant can be switched off at any time in Settings.
+
+---
+
 ## Security overview
 
 - **Single admin, no registration.** First-run setup requires a one-time token from the container log; `/setup` is permanently locked afterwards.
 - **Authentication:** Argon2id password hashes (min. 12 chars), TOTP (RFC 6238, ±1 step, atomic replay protection including the setup-confirmation step), 10 single-use recovery codes (Argon2id-hashed), two-step login with short-lived hashed challenge.
 - **Sessions:** 256-bit random tokens stored hashed; `__Host-racktrack_session` cookie (`HttpOnly`, `Secure`, `SameSite=Lax`) in production; 30-day rolling expiry; logout and revocation are immediate.
-- **Rate limiting:** persistent SQLite-backed limits for login, OTP, setup and Settings step-up actions (plus per-challenge attempt limits).
+- **Rate limiting:** persistent SQLite-backed limits for login, OTP, setup, Settings step-up actions and in-app AI chat (plus per-challenge attempt limits).
 - **Reverse proxy trust:** forwarding headers (`X-Real-IP`, `CF-Connecting-IP`, `X-Forwarded-For`) are ignored unless the socket peer is in `TRUSTED_PROXIES`; `X-Forwarded-Proto: https` from a trusted proxy is required for HTTPS; direct HTTP is redirected to `PUBLIC_ORIGIN`; only the public host is accepted; protocol-relative paths (`//…`) are rejected.
 - **HTTP hardening:** CSP with hash-only scripts (no `unsafe-inline`/`unsafe-eval` for scripts), `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `COOP`, `X-Robots-Tag: noindex`, no-store for dynamic responses; HSTS at nginx.
 - **CSRF:** origin/referer validation for all state-changing cookie-authenticated requests; `/mcp` uses bearer API keys only (no cookies).
-- **Uploads:** authenticated only, max 12 MB / photo and 8 photos per item, format and pixel checks, sharp re-encode to WebP (strips EXIF/GPS), UUID filenames, served only through an authenticated image endpoint.
+- **Uploads:** authenticated only, max 12 MB / photo and 8 photos per item, format and pixel checks, sharp re-encode to WebP (strips EXIF/GPS), UUID filenames, served only through an authenticated image endpoint. Chat photos: max 6 MB and 4 images per message, normalized to 1600 px WebP, served only via authenticated `/api/chat/images/[id]`.
+- **AI provider:** optional and disabled by default; API key stays server-side, chat can invoke MCP tools except `delete_item`, and the provider receives the recent conversation (including recent photos).
 - **Data at rest:** SQLite, photos and backups live under `/config` with owner-only permissions (`99:100`, directories 0700, files 0600). They are **not encrypted at rest** — protect the NAS and your backups accordingly.
 - **Audit:** [`docs/AUDIT.md`](docs/AUDIT.md) documents the internal audit, six review findings (all fixed), the production smoke test, dependency audit and remaining risks. The full detail is in [`docs/SECURITY.md`](docs/SECURITY.md).
 
@@ -196,13 +213,13 @@ This removes the admin account, TOTP, recovery codes, sessions, challenges, rate
 
 ```bash
 npm run check        # 0 errors / 0 warnings
-npm test             # 45 unit & integration tests in 8 files
+npm test             # 52 unit & integration tests in 9 files
 npm run test:e2e     # full Playwright workflow (setup, CRUD, photos, scan, labels, MCP, login, mobile)
 npm run smoke:prod   # 17 production checks against server.mjs with simulated proxy headers
 npm audit --omit=dev # 0 vulnerabilities in production dependencies
 ```
 
-The E2E workflow covers first-run setup, theme persistence, location tree, items with photos and cover selection, component hierarchy, search/filters, CSV download, QR labels, manual scanning + QR photo fallback, Settings (categories, recovery codes, API key generation/use/revoke), logout/two-step login and mobile navigation. A separate integration test exercises both the 2025-era stateless MCP flow and the modern `2026-07-28` flow through the official MCP client.
+The E2E workflow covers first-run setup, theme persistence, location tree, items with photos and cover selection, component hierarchy, search/filters, CSV download, QR labels, manual scanning + QR photo fallback, Settings (categories, recovery codes, API key generation/use/revoke), logout/two-step login and mobile navigation. Integration tests cover both the 2025-era stateless MCP flow and the modern `2026-07-28` flow through the official MCP client, plus AI config parsing, chat photo storage/cleanup, in-process MCP tool filtering, provider streaming loop, photo auto-attach, multi-turn history and error/rate-limit handling.
 
 See [`docs/AUDIT.md`](docs/AUDIT.md) for the full audit report, including dev-tooling advisories that do not ship in the production image.
 
@@ -212,7 +229,7 @@ See [`docs/AUDIT.md`](docs/AUDIT.md) for the full audit report, including dev-to
 
 | Document | Contents |
 |---|---|
-| [`docs/MCP.md`](docs/MCP.md) | MCP server, API key lifecycle, tools, client configuration, curl examples, security notes |
+| [`docs/MCP.md`](docs/MCP.md) | MCP server, API key lifecycle, tools, client configuration, curl examples, in-app AI assistant, security notes |
 | [`docs/DEPLOY_UNRAID.md`](docs/DEPLOY_UNRAID.md) | Step-by-step Unraid deployment: nginx, Cloudflare, firewall, backups, updates, auth reset |
 | [`docs/SECURITY.md`](docs/SECURITY.md) | Security architecture, trust boundaries, headers/CSP, uploads, MCP, privacy limits |
 | [`docs/AUDIT.md`](docs/AUDIT.md) | Internal security & quality audit, fixed findings, test results, known limits |
@@ -226,12 +243,12 @@ See [`docs/AUDIT.md`](docs/AUDIT.md) for the full audit report, including dev-to
 ```text
 src/
   hooks.server.ts            auth gating, HTTPS/host/CSRF checks, security headers, theme injection
-  lib/server/                config, SQLite migrations, auth, API keys, MCP, items, locations, images, export, proxy
+  lib/server/                config, SQLite migrations, auth, API keys, MCP, AI chat/agent, items, locations, images, export, proxy
   lib/components/            ItemForm, ScannerPanel, StatusBadge, ItemThumb, ScannerDialog
   routes/
     (auth)/                  /setup, /login, /login/otp
-    (app)/                   dashboard, /items, /locations, /scan, /labels/print, /settings
-    api/                     /api/setup/*, /api/scan, /api/images/[id], /api/export, /api/health
+    (app)/                   dashboard, /items, /locations, /scan, /labels/print, /chat, /settings
+    api/                     /api/setup/*, /api/scan, /api/images/[id], /api/chat/*, /api/export, /api/health
     mcp/                     MCP Streamable HTTP endpoint (POST)
 server.mjs                   production wrapper (socket peer IP, graceful shutdown)
 Dockerfile, docker-entrypoint.sh, compose.yaml, .env.example, .npmrc

@@ -228,3 +228,50 @@ Quantity values: whole number from `1` to `999999` (default `1`).
 | Location not found | Call `list_locations` and use the full path or unique name |
 | Category unknown | `get_inventory_overview` shows all existing categories; create new categories in the web UI under Settings |
 | Deleting item fails | Delete components first or detach them via `update_item` with `installedIn: null` |
+
+---
+
+## 7. In-App AI Assistant (optional)
+
+RackTrack includes an optional built-in chat page (`/chat`) for a single admin account. It is **disabled by default** and uses the same MCP tools in-process, so no MCP API key is required or exposed to the assistant.
+
+### Configuration (server-side `.env`)
+
+| Variable | Required | Description |
+|---|---|---|
+| `AI_API_URL` | yes (to enable) | OpenAI-compatible API base URL or full `/chat/completions` endpoint. `http://` and `https://` only; credentials in the URL are rejected |
+| `AI_MODEL` | no | Model name. Omit for providers with a default; defaults to `gemini-2.5-flash-lite` only for `generativelanguage.googleapis.com` |
+| `AI_API_KEY` | no | Bearer token sent from the server to the provider. Never sent to the browser, logs or chat history. Omit for local providers without auth |
+
+Examples:
+
+```dotenv
+# Google Gemini (OpenAI-compatible endpoint)
+AI_API_URL=https://generativelanguage.googleapis.com/v1beta/openai
+AI_API_KEY=your-gemini-api-key
+AI_MODEL=gemini-2.5-flash-lite
+
+# OpenAI or another compatible provider
+AI_API_URL=https://api.openai.com/v1
+AI_API_KEY=sk-...
+AI_MODEL=gpt-4.1-mini
+```
+
+`compose.yaml` passes `AI_API_URL`, `AI_MODEL` and `AI_API_KEY` into the container. After editing `.env`, restart with `docker compose up -d`.
+
+### Enabling and using
+
+1. Sign in as admin, open **Settings → AI assistant**. The card shows the configured endpoint and model (never the key) and lets you switch the assistant on or off. The toggle is only available when `AI_API_URL` is configured.
+2. When enabled, **AI Chat** appears in the desktop sidebar and mobile bottom navigation.
+3. Chat with inventory commands or questions. The assistant replies in the language of your message and can call `get_inventory_overview`, `search_items`, `get_item`, `find_by_code`, `list_locations`, `create_item`, `update_item` and `create_location`.
+4. Attach up to 4 photos per message (JPEG/PNG/WebP/HEIC/AVIF, max. 6 MB each before normalization; the browser compresses most photos to JPEG before upload). Ask the assistant to create an item from the photos. The first item created in a turn that has photos gets those photos attached automatically as item photos (re-encoded to WebP, max. 8 photos per item).
+5. History is kept per conversation in SQLite and can be reopened or deleted from the chat page. Deleting a conversation also removes its stored chat photos.
+
+### Behavior and limits
+
+- **Tool restrictions:** `delete_item` is filtered out of the tool list and blocked at execution. The assistant tells you to delete items in the web UI instead.
+- **Photos:** chat photos are stored under `/config/uploads/chat/<conversationId>/<imageId>.webp` (mode 0600/0700) and served only after login via `/api/chat/images/[id]`. They are included in the provider context for recent messages (capped) so follow-up questions work.
+- **Context:** the most recent 20 messages / 60,000 characters of a conversation (with up to 6 recent photos) are sent to the provider. The provider's privacy policy applies to that data.
+- **Loop limits:** up to 8 provider/tool rounds per message, 60 s timeout per provider request, 40 chat requests per 10 minutes per IP.
+- **Errors:** provider HTTP errors are shown as short messages; API keys are redacted and never written to logs. Error responses are not stored as assistant messages, while your user message is kept.
+- **Disabling:** switching the assistant off hides the navigation entry and rejects new chat requests, but keeps existing conversations and photos until deleted.

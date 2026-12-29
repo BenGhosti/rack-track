@@ -6,6 +6,16 @@ import {
 	type ClientIpHeader
 } from './proxy';
 
+export interface AiConfig {
+	/** Full OpenAI-compatible chat completions endpoint, or null when not configured. */
+	apiUrl: string | null;
+	/** Model name sent to the provider (optional for providers that pick a default). */
+	model: string | null;
+	/** Bearer token sent to the provider. Never expose this to the browser. */
+	apiKey: string | null;
+	configured: boolean;
+}
+
 export interface AppConfig {
 	production: boolean;
 	publicOrigin: string;
@@ -20,9 +30,51 @@ export interface AppConfig {
 	setupTokenPath: string;
 	cookiePrefix: string;
 	secureCookies: boolean;
+	ai: AiConfig;
 }
 
 const HEADER_MODES: ClientIpHeader[] = ['x-real-ip', 'cf-connecting-ip', 'x-forwarded-for'];
+const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash-lite';
+
+function parseAiConfig(env: NodeJS.ProcessEnv): AiConfig {
+	const rawUrl = env.AI_API_URL?.trim() ?? '';
+	const apiKey = env.AI_API_KEY?.trim() || null;
+	const rawModel = env.AI_MODEL?.trim() || null;
+	if (!rawUrl) {
+		return { apiUrl: null, model: rawModel, apiKey, configured: false };
+	}
+
+	let url: URL;
+	try {
+		url = new URL(rawUrl);
+	} catch {
+		throw new Error('AI_API_URL is not a valid URL');
+	}
+	if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+		throw new Error('AI_API_URL must use http:// or https://');
+	}
+	if (url.username || url.password) {
+		throw new Error('AI_API_URL must not contain credentials; use AI_API_KEY instead');
+	}
+	url.hash = '';
+
+	// Accept either a base URL (e.g. https://host/v1) or the full /chat/completions endpoint.
+	let pathname = url.pathname.replace(/\/+$/, '');
+	if (!pathname.endsWith('/chat/completions')) pathname = `${pathname}/chat/completions`;
+	url.pathname = pathname;
+
+	let model = rawModel;
+	if (!model && url.hostname === 'generativelanguage.googleapis.com') {
+		model = DEFAULT_GEMINI_MODEL;
+	}
+
+	return {
+		apiUrl: url.toString(),
+		model,
+		apiKey,
+		configured: true
+	};
+}
 
 export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 	const production = env.NODE_ENV === 'production';
@@ -89,7 +141,8 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 		backupsDir: path.join(dataDir, 'backups'),
 		setupTokenPath: path.join(dataDir, 'setup-token'),
 		cookiePrefix: production ? '__Host-' : '',
-		secureCookies: production
+		secureCookies: production,
+		ai: parseAiConfig(env)
 	};
 }
 
@@ -103,6 +156,7 @@ export function ensureDataDirs(config: AppConfig): void {
 		path.dirname(config.dbPath),
 		config.uploadsDir,
 		path.join(config.uploadsDir, 'items'),
+		path.join(config.uploadsDir, 'chat'),
 		config.backupsDir
 	]) {
 		fs.mkdirSync(dir, { recursive: true, mode: 0o700 });

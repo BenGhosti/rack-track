@@ -27,6 +27,7 @@ import {
 	listCategories,
 	renameCategory
 } from '$lib/server/categories';
+import { isAiEnabled, setAiEnabled } from '$lib/server/chat';
 import { verifyPassword } from '$lib/server/crypto';
 import { getDb, type Db } from '$lib/server/db';
 import { UserError } from '$lib/server/errors';
@@ -64,7 +65,22 @@ export const load: PageServerLoad = ({ locals }) => {
 		categories: listCategories(db),
 		pendingTotp: Boolean(getPendingTotp(db, user.id)),
 		apiKeys: listApiKeys(db),
-		mcpUrl: `${locals.config.publicOrigin}/mcp`
+		mcpUrl: `${locals.config.publicOrigin}/mcp`,
+		ai: {
+			configured: locals.config.ai.configured,
+			enabled: isAiEnabled(db),
+			apiUrlDisplay: (() => {
+				if (!locals.config.ai.apiUrl) return null;
+				try {
+					const url = new URL(locals.config.ai.apiUrl);
+					return `${url.origin}${url.pathname}`;
+				} catch {
+					return null;
+				}
+			})(),
+			model: locals.config.ai.model,
+			hasKey: Boolean(locals.config.ai.apiKey)
+		}
 	};
 };
 
@@ -266,6 +282,30 @@ export const actions: Actions = {
 				count === 0
 					? 'No other active sessions.'
 					: `${count} other session${count === 1 ? '' : 's'} signed out.`
+		};
+	},
+
+	toggleAi: async ({ request, locals }) => {
+		const form = await request.formData();
+		const enabled = String(form.get('enabled') ?? '') === 'true';
+		const db = getDb();
+		if (enabled && !locals.config.ai.configured) {
+			return fail(400, {
+				error:
+					'AI provider is not configured. Set AI_API_URL (and optionally AI_MODEL and AI_API_KEY) in the server environment and restart RackTrack.'
+			});
+		}
+		setAiEnabled(db, enabled);
+		logEvent('ai.toggled', {
+			enabled,
+			username: locals.user?.username ?? null,
+			ip: locals.clientIp
+		});
+		return {
+			action: 'toggleAi' as const,
+			success: enabled
+				? 'AI assistant enabled. Open AI Chat from the navigation.'
+				: 'AI assistant disabled. Chat history is kept until deleted.'
 		};
 	},
 

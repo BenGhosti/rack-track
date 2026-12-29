@@ -21,6 +21,15 @@ export const MAX_IMAGES_PER_ITEM = 8;
 export const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 export const MAX_ITEM_QUANTITY = 999999;
 
+export const MAX_CHAT_MESSAGE_LENGTH = 8000;
+export const MAX_CHAT_IMAGES_PER_MESSAGE = 4;
+export const MAX_CHAT_IMAGE_BYTES = 6 * 1024 * 1024;
+export const MAX_CHAT_HISTORY_MESSAGES = 20;
+export const MAX_CHAT_HISTORY_CHARS = 60000;
+export const MAX_AI_TOOL_ROUNDS = 8;
+export const MAX_AI_TOOL_RESULT_CHARS = 60000;
+export const AI_PROVIDER_TIMEOUT_MS = 60_000;
+
 export const ITEM_SORTS = ['updated', 'name', 'status', 'newest'] as const;
 export type ItemSort = (typeof ITEM_SORTS)[number];
 

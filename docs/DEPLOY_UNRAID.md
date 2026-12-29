@@ -35,6 +35,10 @@ RACK_TRACK_BIND_IP=192.168.1.50        # LAN IP of your Unraid host
 RACK_TRACK_PORT=3000
 RACK_TRACK_APPDATA=/mnt/user/appdata/rack-track
 TZ=Europe/Berlin
+# Optional in-app AI assistant (leave AI_API_URL empty to keep it disabled):
+# AI_API_URL=https://generativelanguage.googleapis.com/v1beta/openai
+# AI_MODEL=gemini-2.5-flash-lite
+# AI_API_KEY=your-api-key
 ```
 
 Important:
@@ -106,6 +110,16 @@ After completion, `/mnt/user/appdata/rack-track/setup-token` is deleted and `/se
 
 Details, tool list (read + write) and client examples: [`MCP.md`](MCP.md). No additional nginx rules are required; `/mcp` runs through the existing proxy (POST, HTTPS, host check).
 
+## 5b. Enable the in-app AI assistant (optional)
+
+1. Add `AI_API_URL` (any OpenAI-compatible API base URL or full `/chat/completions` endpoint), optionally `AI_MODEL` and `AI_API_KEY`, to `.env`. Leave `AI_API_URL` empty to disable the feature. `compose.yaml` passes these variables into the container.
+2. Recreate the container: `docker compose up -d`.
+3. Sign in as admin → **Settings → AI assistant**. The card shows the configured endpoint/model (never the key). Switch the assistant on.
+4. **AI Chat** now appears in the navigation. The chat page accepts text and up to 4 photos per message; the assistant uses the same MCP tools as `/mcp` (except `delete_item`, which is blocked there).
+5. To turn it off again, switch it off in Settings. Existing conversations/photos remain until deleted from the chat page.
+
+Configuration examples, photo limits, privacy notes and troubleshooting: [`MCP.md`](MCP.md#7-in-app-ai-assistant-optional).
+
 ## 6. Updates
 
 ```bash
@@ -160,6 +174,9 @@ Preserved: items, locations, categories, photos and backup snapshots. Then open 
 | MCP `403 Setup required` | Setup not completed yet |
 | Healthcheck "unhealthy" | Port/host changed in container; healthcheck uses `PORT`/`HOST`; keep default `3000`/`0.0.0.0` |
 | Photos rejected | Max. 12 MB per photo, max. 8 photos per item; JPEG/PNG/WebP/HEIC; no SVGs |
+| AI assistant toggle disabled | `AI_API_URL` is not set or container was not restarted after editing `.env`; check `docker compose logs rack-track` |
+| AI chat error from provider | Check `AI_API_URL`, `AI_MODEL` and `AI_API_KEY`; the UI shows safe provider error summaries, detailed status codes are logged as `ai.provider.*` |
+| Chat photos rejected | Max. 6 MB per photo, max. 4 photos per message; JPEG/PNG/WebP/HEIC/AVIF |
 | Backup after power outage | Stop and start the container; SQLite WAL is restored automatically on open; snapshots are created before migrations |
 
 Healthcheck manually in the container:
@@ -177,4 +194,5 @@ docker compose exec rack-track node -e "fetch('http://127.0.0.1:3000/api/health'
 - [ ] `/setup` is no longer reachable after setup; setup token file deleted.
 - [ ] Recovery codes stored offline; TOTP set up on phone.
 - [ ] Only as many API keys as necessary; revoke immediately if lost.
+- [ ] If the AI assistant is used: provider URL uses HTTPS, API key is dedicated/rotatable, and the assistant is switched off when not needed.
 - [ ] Appdata backup tested (restore once as a trial).

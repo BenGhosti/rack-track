@@ -18,5 +18,8 @@ services:
       PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN in .env, e.g. https://rack.example.com}"
       TRUSTED_PROXIES: "${TRUSTED_PROXIES:?Set TRUSTED_PROXIES in .env, e.g. 192.168.1.10/32}"
       CLIENT_IP_HEADER: "${CLIENT_IP_HEADER:-x-real-ip}"
+      AI_API_URL: "${AI_API_URL:-}"
+      AI_MODEL: "${AI_MODEL:-}"
+      AI_API_KEY: "${AI_API_KEY:-}"
     security_opt:
       - no-new-privileges:true

@@ -2,6 +2,7 @@
 	import { browser, dev } from '$app/environment';
 	import { page } from '$app/state';
 	import {
+		Bot,
 		LayoutDashboard,
 		LogOut,
 		MapPin,
@@ -18,7 +19,8 @@
 
 	let { data, children }: { data: LayoutData; children: Snippet } = $props();
 
-	const nav: Array<{ href: string; label: string; icon: Component; match: (path: string) => boolean }> = [
+	type NavItem = { href: string; label: string; icon: Component; match: (path: string) => boolean };
+	const nav: NavItem[] = $derived([
 		{
 			href: '/',
 			label: 'Dashboard',
@@ -37,6 +39,16 @@
 			icon: ScanLine,
 			match: (path) => path.startsWith('/scan')
 		},
+		...(data.aiEnabled
+			? [
+					{
+						href: '/chat',
+						label: 'AI Chat',
+						icon: Bot,
+						match: (path: string) => path.startsWith('/chat')
+					}
+				]
+			: []),
 		{
 			href: '/locations',
 			label: 'Locations',
@@ -49,7 +61,7 @@
 			icon: Settings,
 			match: (path) => path.startsWith('/settings')
 		}
-	];
+	]);
 
 	let theme = $state<'dark' | 'light'>('dark');
 	let updateReady = $state(false);
@@ -189,7 +201,9 @@
 	</main>
 
 	<nav class="no-print bottom-nav fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg-elevated/95 backdrop-blur-xl lg:hidden" aria-label="Mobile navigation">
-		<div class="mx-auto grid h-16 max-w-lg grid-cols-5 items-center px-2">
+		<div
+			class="mx-auto grid h-16 max-w-lg {data.aiEnabled ? 'grid-cols-6' : 'grid-cols-5'} items-center px-2"
+		>
 			{#each nav as item}
 				{@const active = item.match(page.url.pathname)}
 				{#if item.href === '/scan'}

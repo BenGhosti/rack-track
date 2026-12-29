@@ -179,6 +179,42 @@ CREATE INDEX api_keys_revoked_idx ON api_keys(revoked_at);
 		sql: `
 ALTER TABLE items ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity >= 1);
 `
+	},
+	{
+		id: 4,
+		name: 'ai_chat',
+		sql: `
+CREATE TABLE chat_conversations (
+	id TEXT PRIMARY KEY,
+	title TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+CREATE INDEX chat_conversations_updated_idx ON chat_conversations(updated_at);
+
+CREATE TABLE chat_messages (
+	id TEXT PRIMARY KEY,
+	conversation_id TEXT NOT NULL REFERENCES chat_conversations(id) ON DELETE CASCADE,
+	role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+	content TEXT NOT NULL DEFAULT '',
+	tool_activity TEXT NOT NULL DEFAULT '[]',
+	created_at TEXT NOT NULL
+);
+CREATE INDEX chat_messages_conversation_idx ON chat_messages(conversation_id, created_at);
+
+CREATE TABLE chat_images (
+	id TEXT PRIMARY KEY,
+	conversation_id TEXT NOT NULL REFERENCES chat_conversations(id) ON DELETE CASCADE,
+	message_id TEXT NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+	file_key TEXT NOT NULL,
+	mime_type TEXT NOT NULL,
+	width INTEGER NOT NULL,
+	height INTEGER NOT NULL,
+	created_at TEXT NOT NULL
+);
+CREATE INDEX chat_images_message_idx ON chat_images(message_id);
+CREATE INDEX chat_images_conversation_idx ON chat_images(conversation_id);
+`
 	}
 ];
 

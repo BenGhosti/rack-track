@@ -13,7 +13,9 @@ export const RATE_LIMIT_RULES = {
 	otp: { max: 10, windowMs: 15 * MINUTE, blockMs: 15 * MINUTE },
 	setup: { max: 5, windowMs: 15 * MINUTE, blockMs: 15 * MINUTE },
 	// Step-up re-authentication in Settings (password/TOTP confirmation for sensitive changes).
-	stepup: { max: 8, windowMs: 15 * MINUTE, blockMs: 15 * MINUTE }
+	stepup: { max: 8, windowMs: 15 * MINUTE, blockMs: 15 * MINUTE },
+	// In-app AI assistant requests (each can call the configured provider).
+	aiChat: { max: 40, windowMs: 10 * MINUTE, blockMs: 5 * MINUTE }
 } satisfies Record<string, RateLimitRule>;
 
 export type RateLimitKind = keyof typeof RATE_LIMIT_RULES;
