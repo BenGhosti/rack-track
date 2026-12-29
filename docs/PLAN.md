@@ -96,7 +96,7 @@ All timestamps UTC. Item IDs are **opaque, random 12-character Base32 codes** (n
 | `rate_limits` | Persistent counters/windows per client IP + action, cleaned up regularly |
 | `categories` | `id`, `name` (unique, case-insensitive), `name_norm`, timestamps |
 | `locations` | `id`, `name`, `name_norm`, `parent_id` (nullable, self-FK), timestamps |
-| `items` | `id` (12-character code), `name`, `category_id`, `status` (`in_use`/`stored`/`defective`/`retired`), `usage_location_id` (nullable), `storage_location_id` (nullable), `parent_item_id` (nullable, self-FK), `manufacturer`, `model`, `serial_number`, `barcode`, `notes`, `created_at`, `updated_at` + normalized search columns |
+| `items` | `id` (12-character code), `name`, `quantity` (positive integer, default 1), `category_id`, `status` (`in_use`/`stored`/`defective`/`retired`), `usage_location_id` (nullable), `storage_location_id` (nullable), `parent_item_id` (nullable, self-FK), `manufacturer`, `model`, `serial_number`, `barcode`, `notes`, `created_at`, `updated_at` + normalized search columns |
 | `item_images` | `id`, `item_id`, `file_key`, `is_cover`, `width`, `height`, `created_at` (max 8 per item, exactly one cover image) |
 | `app_state` | Key/value for setup state and internal flags |
 
@@ -138,14 +138,14 @@ Mutations run as SvelteKit form actions (progressive enhancement, server-side va
 
 ### Dashboard
 
-- Metrics: Total, In Use, Stored, Defective, Retired (Retired subtle).
+- Metrics: Total items, Total units (sum of quantities), In Use, Stored, Defective, Retired (Retired subtle).
 - Search bar (Enter → inventory list with query).
 - Quick actions: **Add Item**, **Scan**, **Print Labels** (leads to list with selection).
 - Recently updated items (5) with thumbnail, status badge and location line.
 
 ### Items
 
-- **Basic fields:** Name (required), Category (required, defaults + custom), Status (required, four values), Usage location, Storage location, photos, notes.
+- **Basic fields:** Name (required), Quantity (required positive integer 1–999999, default 1; how many identical units the record represents), Category (required, defaults + custom), Status (required, four values), Usage location, Storage location, photos, notes.
 - **Hardware fields:** Manufacturer, Model, Serial number, Barcode (+ "Scan" button in the form).
 - **Hierarchy:** `Installed in` (parent selection) and `Components` list in the detail view with "Add component" quick action.
 - **Photos:** up to 8 per item; cover image selectable; upload via file picker on desktop and camera capture (`capture="environment"`) on mobile. Photos are uploaded individually after saving (max 10 MB per file), downscaled client-side where possible, always validated server-side, rotated, re-encoded as WebP (max 2048 px, thumbnail 480 px) and stripped of EXIF/GPS. No SVG/GIF. Filenames are random UUIDs; delivery exclusively authenticated via `/api/images/[id]`, never as a static file. The first photo automatically becomes the cover image; after deletion, a remaining photo takes its place.
@@ -156,7 +156,7 @@ Mutations run as SvelteKit form actions (progressive enhancement, server-side va
 - Text search across all relevant fields incl. locations, category and parent.
 - Filters: Status, Category, Usage location, Storage location (each including sub-locations); sorting: Recently updated (default), Name A–Z, Status, Newest.
 - URL-synchronized filters (shareable links, back button works), 24 entries per page.
-- Desktop: compact table/list with thumbnail, name, category, status, usage/storage location, updated. Mobile: cards with large touch targets, filters as bottom sheet.
+- Desktop: compact table/list with thumbnail, name, category, status, quantity, usage/storage location, updated. Mobile: cards with large touch targets, filters as bottom sheet.
 - Multi-select → "Print Labels"; empty state with CTA "Add your first item".
 - CSV export exports the currently filtered list; JSON/ZIP always export the full inventory.
 
@@ -186,7 +186,7 @@ Mutations run as SvelteKit form actions (progressive enhancement, server-side va
 
 ### Export
 
-- **CSV:** currently filtered list, UTF-8 with BOM, semicolon as delimiter (German Excel), columns: ID, Name, Category, Status, Usage location, Storage location, Installed in, Manufacturer, Model, Serial number, Barcode, Notes, Image count, Created, Updated. Proper quoting; formula injection protection (cells starting with `= + - @` are prefixed with `'`).
+- **CSV:** currently filtered list, UTF-8 with BOM, semicolon as delimiter (German Excel), columns: ID, Name, Category, Status, Quantity, Usage location, Storage location, Installed in, Manufacturer, Model, Serial number, Barcode, Notes, Image count, Created, Updated. Proper quoting; formula injection protection (cells starting with `= + - @` are prefixed with `'`).
 - **JSON:** full data export (items, locations as tree + paths, categories, image metadata, schema version), **without** password/TOTP/recovery/session data and without image binary data.
 - **ZIP:** full archive with `racktrack.json`, `items.csv`, `manifest.json` and all photos (`full` + `thumb`) under `photos/<itemId>/…`; streamed server-side, no persistent export files under `/config`.
 - All exports: `Content-Disposition: attachment`, `Cache-Control: no-store`, only with a valid session. CSV/JSON are read-only; GET downloads are not CSRF-critical since third-party sites cannot read the response.

@@ -207,6 +207,10 @@
 				<h2 class="section-title">Inventory at a glance</h2>
 				<dl class="mt-4 space-y-3 text-sm">
 					<div class="flex items-center justify-between gap-3">
+						<dt class="text-muted">Total units</dt>
+						<dd class="font-semibold">{dashboard.totalQuantity}</dd>
+					</div>
+					<div class="flex items-center justify-between gap-3">
 						<dt class="text-muted">Categories in use</dt>
 						<dd class="font-semibold">{dashboard.categoryCount}</dd>
 					</div>

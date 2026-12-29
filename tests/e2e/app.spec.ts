@@ -140,6 +140,7 @@ test('RackTrack end-to-end workflow', async ({ page, request }) => {
 	await fillStable(page, '#item-name', 'Dell PowerEdge R720');
 	await page.locator('#item-category').selectOption({ label: 'Server' });
 	await page.locator('#item-status').selectOption('in_use');
+	await page.locator('#item-quantity').fill('3');
 	await page.locator('#item-usage').selectOption({ label: 'Home / Rack 1' });
 	await page.locator('#item-storage').selectOption({ label: 'Home / Shelf A' });
 	await page.locator('#item-manufacturer').fill('Dell');
@@ -160,6 +161,7 @@ test('RackTrack end-to-end workflow', async ({ page, request }) => {
 	await expect(page.getByRole('heading', { name: 'Dell PowerEdge R720' })).toBeVisible();
 	await expect(page.getByText('Home / Rack 1').first()).toBeVisible();
 	await expect(page.getByText('Home / Shelf A').first()).toBeVisible();
+	await expect(page.locator('dt:has-text("Quantity") + dd')).toHaveText('3');
 	await expect(page.locator('figure img')).toHaveCount(1);
 	await expect(page.locator('figure img')).toHaveAttribute('src', /\/api\/images\/.+\?variant=thumb/);
 	await expect
@@ -202,14 +204,19 @@ test('RackTrack end-to-end workflow', async ({ page, request }) => {
 	await page.waitForLoadState('networkidle');
 	await expect(page.locator('#item-parent option', { hasText: 'Dell PowerEdge R720' })).toHaveCount(0);
 	await expect(page.locator('#item-parent option', { hasText: 'RAM 32GB DDR4' })).toHaveCount(0);
+	await expect(page.locator('#item-quantity')).toHaveValue('3');
 	await fillStable(page, '#item-name', 'Dell PowerEdge R720');
+	await page.locator('#item-quantity').fill('2');
 	await submitAndWait(page, page.getByRole('button', { name: 'Save changes' }));
 	await expect(page.locator('.alert-success')).toContainText('Changes saved.');
+	await expect(page.locator('dt:has-text("Quantity") + dd')).toHaveText('2');
 
 	// ---------- 6. Inventory list: search, filters, export ----------
 	await page.goto('/items');
 	await page.waitForLoadState('networkidle');
 	await expect(page.locator('main')).toContainText('2 items in total');
+	await expect(page.locator('main').getByText('Qty', { exact: true })).toBeVisible();
+	await expect(page.locator('tbody tr').filter({ hasText: 'Dell PowerEdge R720' })).toContainText('2');
 	await fillStable(page, '#filter-q', 'poweredge');
 	await Promise.all([
 		page.waitForNavigation({ waitUntil: 'networkidle' }),
@@ -257,8 +264,9 @@ test('RackTrack end-to-end workflow', async ({ page, request }) => {
 	expect(csvDownload.suggestedFilename()).toMatch(/^racktrack-items-\d+\.csv$/);
 	const csvPath = await csvDownload.path();
 	const csvContent = fs.readFileSync(csvPath!, 'utf8');
-	expect(csvContent.startsWith('\uFEFFID;Name;Category;')).toBe(true);
+	expect(csvContent.startsWith('\uFEFFID;Name;Category;Status;Quantity;')).toBe(true);
 	expect(csvContent).toContain('Dell PowerEdge R720');
+	expect(csvContent).toContain(';Server;in_use;2;');
 	expect(csvContent).not.toContain('RAM 32GB DDR4');
 
 	// ---------- 7. QR labels ----------
@@ -443,6 +451,7 @@ test('RackTrack end-to-end workflow', async ({ page, request }) => {
 	await page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('link', { name: 'Inventory' }).click();
 	await expect(page).toHaveURL(`${ORIGIN}/items`);
 	await expect(page.getByRole('heading', { name: 'Inventory' })).toBeVisible();
+	await expect(page.locator('main')).toContainText('Qty 2');
 
 	const manifestResponse = await request.get('/manifest.webmanifest');
 	expect(manifestResponse.ok()).toBe(true);

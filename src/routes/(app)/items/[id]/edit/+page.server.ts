@@ -14,6 +14,7 @@ export const load: PageServerLoad = ({ params }) => {
 		options: getItemOptions(db, item.id),
 		initial: {
 			name: item.name,
+			quantity: String(item.quantity),
 			categoryId: item.categoryId,
 			status: item.status,
 			usageLocationId: item.usageLocationId ?? '',

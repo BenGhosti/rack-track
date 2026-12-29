@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ITEM_STATUSES, type ItemStatus } from '../constants';
+import { ITEM_STATUSES, MAX_ITEM_QUANTITY, type ItemStatus } from '../constants';
 import { cleanName, cleanText } from '../scan-utils';
 import { UserError } from './errors';
 
@@ -62,6 +62,18 @@ function optionalText(max: number) {
 		.pipe(z.string().max(max, `Field must be at most ${max} characters.`));
 }
 
+const itemQuantityError = `Quantity must be a whole number between 1 and ${MAX_ITEM_QUANTITY}.`;
+
+const quantitySchema = z
+	.string()
+	.trim()
+	.min(1, 'Quantity is required.')
+	.regex(/^\d{1,6}$/, itemQuantityError)
+	.transform((value) => Number(value))
+	.refine((value) => Number.isInteger(value) && value >= 1 && value <= MAX_ITEM_QUANTITY, {
+		message: itemQuantityError
+	});
+
 export const itemFormSchema = z.object({
 	name: z
 		.string()
@@ -70,6 +82,7 @@ export const itemFormSchema = z.object({
 		.max(120, 'Name must be at most 120 characters.')
 		.transform(cleanName)
 		.refine((value) => value.length > 0, 'Name is required.'),
+	quantity: quantitySchema,
 	categoryId: z.string().trim().min(1, 'Category is required.').max(64),
 	status: z.enum(ITEM_STATUSES as unknown as [ItemStatus, ...ItemStatus[]], {
 		error: 'Please choose a valid status.'
@@ -98,6 +111,7 @@ export function parseWithSchema<T>(schema: z.ZodType<T>, input: unknown): T {
 
 export interface RawItemFormValues {
 	name: string;
+	quantity: string;
 	categoryId: string;
 	status: string;
 	usageLocationId: string;
@@ -117,6 +131,7 @@ export function extractItemRaw(formData: FormData): RawItemFormValues {
 	};
 	return {
 		name: get('name'),
+		quantity: get('quantity'),
 		categoryId: get('categoryId'),
 		status: get('status'),
 		usageLocationId: get('usageLocationId'),

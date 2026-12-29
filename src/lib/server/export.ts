@@ -26,6 +26,7 @@ export interface ExportImage {
 export interface ExportItem {
 	id: string;
 	name: string;
+	quantity: number;
 	category: string;
 	status: string;
 	usageLocation: string;
@@ -61,6 +62,7 @@ export function buildExportPayload(db: Db): ExportPayload {
 	const payloadItems: ExportItem[] = items.map((item) => ({
 		id: item.id,
 		name: item.name,
+		quantity: item.quantity,
 		category: item.categoryName,
 		status: item.status,
 		usageLocation: item.usagePath,
@@ -115,6 +117,7 @@ export const CSV_HEADER = [
 	'Name',
 	'Category',
 	'Status',
+	'Quantity',
 	'Usage location',
 	'Storage location',
 	'Installed in',
@@ -138,6 +141,7 @@ export function buildCsv(db: Db, filters: ItemFilters = emptyItemFilters()): str
 				item.name,
 				item.categoryName,
 				item.status,
+				item.quantity,
 				item.usagePath,
 				item.storagePath,
 				item.parentItemId ? item.parentName : '',

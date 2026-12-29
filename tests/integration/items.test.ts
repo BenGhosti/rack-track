@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { closeDb, getDb } from '../../src/lib/server/db';
+import { closeDb, getDb, openDatabase } from '../../src/lib/server/db';
 import { UserError } from '../../src/lib/server/errors';
 import {
 	createItem,
@@ -27,13 +28,14 @@ import {
 	getDescendantIds
 } from '../../src/lib/server/locations';
 import { labelUrl } from '../../src/lib/scan-utils';
-import type { ItemInput } from '../../src/lib/server/validation';
+import { parseItemFormData, type ItemInput } from '../../src/lib/server/validation';
 
 let dir: string;
 
 function input(overrides: Partial<ItemInput> = {}): ItemInput {
 	return {
 		name: 'Dell PowerEdge R720',
+		quantity: 1,
 		categoryId: 'cat_server',
 		status: 'in_use',
 		usageLocationId: null,
@@ -114,6 +116,7 @@ describe('items and hierarchy', () => {
 			db,
 			input({
 				name: 'Dell PowerEdge R720',
+				quantity: 3,
 				manufacturer: 'Dell',
 				usageLocationId: rack.id,
 				storageLocationId: shelf.id,
@@ -179,18 +182,23 @@ describe('items and hierarchy', () => {
 		expect(detail.usagePath).toBe('Home / Rack 1');
 		expect(detail.storagePath).toBe('Home / Shelf A');
 		expect(detail.categoryName).toBe('Server');
+		expect(detail.quantity).toBe(3);
+		expect(getItemDetail(db, switchId)!.quantity).toBe(1);
+		expect(listItems(db, filters({ q: 'poweredge' })).items[0].quantity).toBe(3);
 		expect(getItemDetail(db, 'NOPE')).toBeNull();
 
 		// Update.
 		updateItem(db, cableId, {
 			...input(),
 			name: 'DAC Kabel 25G',
+			quantity: 12,
 			categoryId: 'cat_cables',
 			status: 'defective',
 			storageLocationId: shelf.id
 		});
 		const updated = getItemDetail(db, cableId)!;
 		expect(updated.name).toBe('DAC Kabel 25G');
+		expect(updated.quantity).toBe(12);
 		expect(updated.status).toBe('defective');
 		expect(updated.categoryId).toBe('cat_cables');
 
@@ -201,6 +209,7 @@ describe('items and hierarchy', () => {
 
 		const dashboard = getDashboardData(db);
 		expect(dashboard.total).toBe(3);
+		expect(dashboard.totalQuantity).toBe(16);
 		expect(dashboard.counts.stored).toBe(1);
 		expect(dashboard.counts.defective).toBe(1);
 		expect(dashboard.counts.in_use).toBe(1);
@@ -262,6 +271,74 @@ describe('items and hierarchy', () => {
 		expect(parsed.sort).toBe('updated');
 		expect(parsed.page).toBe(1);
 		expect(parsed.categoryId).toBe('x');
+	});
+
+	it('validates quantity as a positive integer and rejects empty/invalid values', () => {
+		const formWith = (quantity?: string): FormData => {
+			const form = new FormData();
+			form.set('name', 'Quantity Test');
+			form.set('categoryId', 'cat_server');
+			form.set('status', 'stored');
+			if (quantity !== undefined) form.set('quantity', quantity);
+			return form;
+		};
+
+		expect(parseItemFormData(formWith('1')).quantity).toBe(1);
+		expect(parseItemFormData(formWith(' 42 ')).quantity).toBe(42);
+		expect(parseItemFormData(formWith('999999')).quantity).toBe(999999);
+
+		expect(() => parseItemFormData(formWith())).toThrow(/Quantity is required/);
+		expect(() => parseItemFormData(formWith(''))).toThrow(/Quantity is required/);
+		for (const bad of ['0', '-1', '1.5', 'abc', '1000000']) {
+			expect(() => parseItemFormData(formWith(bad))).toThrow(
+				/Quantity must be a whole number between 1 and 999999/
+			);
+		}
+	});
+
+	it('migrates existing databases with quantity defaulting to 1 and creates a backup', () => {
+		const dbPath = path.join(dir, 'legacy.sqlite');
+		const backupsDir = path.join(dir, 'backups');
+		const legacy = new Database(dbPath);
+		legacy.exec(`
+			CREATE TABLE schema_migrations (
+				id INTEGER PRIMARY KEY,
+				name TEXT NOT NULL,
+				applied_at TEXT NOT NULL
+			);
+			INSERT INTO schema_migrations (id, name, applied_at) VALUES
+				(1, 'initial', '2026-01-01T00:00:00.000Z'),
+				(2, 'mcp_api_keys', '2026-01-01T00:00:00.000Z');
+			CREATE TABLE items (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+			INSERT INTO items (id, name) VALUES ('LEGACY', 'Legacy Item');
+		`);
+		legacy.close();
+
+		const migrated = openDatabase(dbPath, backupsDir);
+		try {
+			const row = migrated
+				.prepare('SELECT quantity FROM items WHERE id = ?')
+				.get('LEGACY') as { quantity: number };
+			expect(row.quantity).toBe(1);
+			const applied = (
+				migrated.prepare('SELECT id FROM schema_migrations ORDER BY id').all() as Array<{
+					id: number;
+				}>
+			).map((migration) => migration.id);
+			expect(applied).toEqual([1, 2, 3]);
+			expect(() =>
+				migrated
+					.prepare("INSERT INTO items (id, name, quantity) VALUES ('ZERO', 'Zero', 0)")
+					.run()
+			).toThrow();
+		} finally {
+			migrated.close();
+		}
+
+		const backups = fs
+			.readdirSync(backupsDir)
+			.filter((file) => file.startsWith('pre-migration-'));
+		expect(backups).toHaveLength(1);
 	});
 });
 

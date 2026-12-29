@@ -50,6 +50,7 @@ export interface ItemImage {
 export interface ComponentSummary {
 	id: string;
 	name: string;
+	quantity: number;
 	status: ItemStatus;
 	coverImageId: string | null;
 }
@@ -57,6 +58,7 @@ export interface ComponentSummary {
 export interface ItemSummary {
 	id: string;
 	name: string;
+	quantity: number;
 	categoryId: string;
 	categoryName: string;
 	status: ItemStatus;
@@ -91,6 +93,7 @@ export interface ItemOptions {
 interface ItemRow {
 	id: string;
 	name: string;
+	quantity: number;
 	category_id: string;
 	category_name: string;
 	status: string;
@@ -139,6 +142,7 @@ function mapItemRow(row: ItemRow, locationPaths: Map<string, string>): ItemSumma
 	return {
 		id: row.id,
 		name: row.name,
+		quantity: row.quantity,
 		categoryId: row.category_id,
 		categoryName: row.category_name,
 		status: isItemStatus(row.status) ? row.status : 'stored',
@@ -375,7 +379,7 @@ export function getItemDetail(db: Db, id: string): ItemDetail | null {
 		.all(id) as ImageRow[];
 	const componentRows = db
 		.prepare(
-			`SELECT i.id, i.name, i.status,
+			`SELECT i.id, i.name, i.quantity, i.status,
 				(SELECT img.id FROM item_images img
 				 WHERE img.item_id = i.id
 				 ORDER BY img.is_cover DESC, img.created_at ASC, img.id ASC LIMIT 1) AS cover_image_id
@@ -385,6 +389,7 @@ export function getItemDetail(db: Db, id: string): ItemDetail | null {
 		.all(id) as Array<{
 		id: string;
 		name: string;
+		quantity: number;
 		status: string;
 		cover_image_id: string | null;
 	}>;
@@ -401,6 +406,7 @@ export function getItemDetail(db: Db, id: string): ItemDetail | null {
 		components: componentRows.map((row) => ({
 			id: row.id,
 			name: row.name,
+			quantity: row.quantity,
 			status: isItemStatus(row.status) ? row.status : 'stored',
 			coverImageId: row.cover_image_id
 		}))
@@ -469,16 +475,17 @@ export function createItem(db: Db = getDb(), input: ItemInput): string {
 	try {
 		db.prepare(
 			`INSERT INTO items (
-				id, name, name_norm, category_id, status,
+				id, name, name_norm, quantity, category_id, status,
 				usage_location_id, storage_location_id, parent_item_id,
 				manufacturer, manufacturer_norm, model, model_norm,
 				serial_number, serial_norm, barcode, barcode_norm,
 				notes, notes_norm, created_at, updated_at
-			 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 		).run(
 			id,
 			input.name,
 			normalizeSearchText(input.name),
+			input.quantity,
 			input.categoryId,
 			input.status,
 			input.usageLocationId,
@@ -517,7 +524,7 @@ export function updateItem(db: Db, id: string, input: ItemInput): void {
 	try {
 		db.prepare(
 			`UPDATE items SET
-				name = ?, name_norm = ?, category_id = ?, status = ?,
+				name = ?, name_norm = ?, quantity = ?, category_id = ?, status = ?,
 				usage_location_id = ?, storage_location_id = ?, parent_item_id = ?,
 				manufacturer = ?, manufacturer_norm = ?, model = ?, model_norm = ?,
 				serial_number = ?, serial_norm = ?, barcode = ?, barcode_norm = ?,
@@ -526,6 +533,7 @@ export function updateItem(db: Db, id: string, input: ItemInput): void {
 		).run(
 			input.name,
 			normalizeSearchText(input.name),
+			input.quantity,
 			input.categoryId,
 			input.status,
 			input.usageLocationId,
@@ -618,6 +626,7 @@ export function getItemOptions(db: Db, excludeId?: string): ItemOptions {
 
 export interface DashboardData {
 	total: number;
+	totalQuantity: number;
 	counts: Record<ItemStatus, number>;
 	recent: ItemSummary[];
 	locationCount: number;
@@ -641,6 +650,10 @@ export function getDashboardData(db: Db = getDb()): DashboardData {
 		total += row.count;
 	}
 
+	const totalQuantity = (
+		db.prepare('SELECT COALESCE(SUM(quantity), 0) AS total FROM items').get() as { total: number }
+	).total;
+
 	const locations = listLocations(db);
 	const locationPaths = buildLocationPaths(locations);
 	const recentRows = db
@@ -649,6 +662,7 @@ export function getDashboardData(db: Db = getDb()): DashboardData {
 
 	return {
 		total,
+		totalQuantity,
 		counts,
 		recent: recentRows.map((row) => mapItemRow(row, locationPaths)),
 		locationCount: locations.length,

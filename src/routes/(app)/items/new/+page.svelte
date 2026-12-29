@@ -8,7 +8,7 @@
 	const initial = $derived(
 		form?.values
 			? { ...form.values }
-			: { barcode: data.barcode, parentItemId: data.parentItemId }
+			: { barcode: data.barcode, parentItemId: data.parentItemId, quantity: '1' }
 	);
 </script>
 

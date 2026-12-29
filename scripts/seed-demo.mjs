@@ -508,6 +508,7 @@ const ITEMS = [
 	{
 		key: 'cable',
 		name: 'USB-C to DisplayPort Cable 2m',
+		quantity: 4,
 		category: 'Cables & Accessories',
 		status: 'stored',
 		usage: '',
@@ -670,6 +671,7 @@ async function main() {
 
 		const form = new FormData();
 		form.set('name', item.name);
+		form.set('quantity', String(item.quantity ?? 1));
 		form.set('categoryId', categoryId);
 		form.set('status', item.status);
 		form.set('usageLocationId', usageId);

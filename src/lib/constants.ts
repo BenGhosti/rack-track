@@ -19,6 +19,7 @@ export const RECOVERY_ALPHABET = ITEM_ID_ALPHABET;
 
 export const MAX_IMAGES_PER_ITEM = 8;
 export const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
+export const MAX_ITEM_QUANTITY = 999999;
 
 export const ITEM_SORTS = ['updated', 'name', 'status', 'newest'] as const;
 export type ItemSort = (typeof ITEM_SORTS)[number];

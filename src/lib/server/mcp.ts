@@ -1,6 +1,6 @@
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
-import { ITEM_STATUSES, STATUS_LABELS, type ItemStatus } from '../constants';
+import { ITEM_STATUSES, MAX_ITEM_QUANTITY, STATUS_LABELS, type ItemStatus } from '../constants';
 import {
 	cleanText,
 	formatItemId,
@@ -89,6 +89,7 @@ function summarizeItem(item: ItemSummary) {
 	return {
 		id: formatItemId(item.id),
 		name: item.name,
+		quantity: item.quantity,
 		category: item.categoryName,
 		status: item.status,
 		statusLabel: STATUS_LABELS[item.status] ?? item.status,
@@ -113,6 +114,7 @@ function describeItem(detail: ItemDetail) {
 		components: detail.components.map((component) => ({
 			id: formatItemId(component.id),
 			name: component.name,
+			quantity: component.quantity,
 			status: component.status,
 			statusLabel: STATUS_LABELS[component.status] ?? component.status
 		})),
@@ -203,7 +205,7 @@ export function createRackTrackMcpServer(keyId = 'unknown'): McpServer {
 		{
 			title: 'Inventory overview',
 			description:
-				'Get summary statistics for the hardware inventory: total item count, counts per status, categories, location count and number of items with photos.',
+				'Get summary statistics for the hardware inventory: total item count, total unit quantity, counts per status, categories, location count and number of items with photos.',
 			annotations: READ_ONLY_ANNOTATIONS
 		},
 		async () => {
@@ -211,6 +213,7 @@ export function createRackTrackMcpServer(keyId = 'unknown'): McpServer {
 			const data = getDashboardData(db);
 			return jsonResult({
 				totalItems: data.total,
+				totalQuantity: data.totalQuantity,
 				counts: {
 					in_use: data.counts.in_use,
 					stored: data.counts.stored,
@@ -421,9 +424,18 @@ export function createRackTrackMcpServer(keyId = 'unknown'): McpServer {
 		{
 			title: 'Create inventory item',
 			description:
-				'Create a new hardware item. Category must be an existing category name (see get_inventory_overview). Locations are existing location paths or unique names (see list_locations); they are not created automatically. Items are created without photos; photos can be added in the RackTrack web UI.',
+				'Create a new hardware item. Category must be an existing category name (see get_inventory_overview). Locations are existing location paths or unique names (see list_locations); they are not created automatically. Items are created without photos; photos can be added in the RackTrack web UI. Quantity represents how many identical units the item record stands for (default 1).',
 			inputSchema: z.object({
 				name: z.string().trim().min(1).max(120).describe('Item name, e.g. "Dell PowerEdge R720"'),
+				quantity: z
+					.number()
+					.int()
+					.min(1)
+					.max(MAX_ITEM_QUANTITY)
+					.optional()
+					.describe(
+						`Number of identical units this item represents (default: 1, max: ${MAX_ITEM_QUANTITY})`
+					),
 				category: z
 					.string()
 					.trim()
@@ -470,6 +482,7 @@ export function createRackTrackMcpServer(keyId = 'unknown'): McpServer {
 				if (!name) return errorResult('Name must contain at least one visible character.');
 				const input: ItemInput = {
 					name,
+					quantity: args.quantity ?? 1,
 					categoryId: resolveCategoryId(db, args.category),
 					status: (args.status ?? 'stored') as ItemStatus,
 					usageLocationId: args.usageLocation ? resolveLocationId(db, args.usageLocation) : null,
@@ -497,10 +510,19 @@ export function createRackTrackMcpServer(keyId = 'unknown'): McpServer {
 		{
 			title: 'Update inventory item',
 			description:
-				'Update fields of an existing item. Only provided fields are changed. Set optional nullable fields (usageLocation, storageLocation, installedIn, manufacturer, model, serialNumber, barcode, notes) to null to clear them.',
+				'Update fields of an existing item. Only provided fields are changed. Set optional nullable fields (usageLocation, storageLocation, installedIn, manufacturer, model, serialNumber, barcode, notes) to null to clear them. Quantity must be a positive integer; omit it to keep the current quantity.',
 			inputSchema: z.object({
 				id: z.string().trim().min(1).max(64).describe('Item ID, dashes optional'),
 				name: z.string().trim().min(1).max(120).optional(),
+				quantity: z
+					.number()
+					.int()
+					.min(1)
+					.max(MAX_ITEM_QUANTITY)
+					.optional()
+					.describe(
+						`Number of identical units (positive integer, max ${MAX_ITEM_QUANTITY}); omit to keep current`
+					),
 				category: z.string().trim().min(1).max(60).optional().describe('Existing category name'),
 				status: z.enum(ITEM_STATUSES).optional(),
 				usageLocation: z
@@ -549,6 +571,7 @@ export function createRackTrackMcpServer(keyId = 'unknown'): McpServer {
 				if (!nextName) return errorResult('Name must contain at least one visible character.');
 				const input: ItemInput = {
 					name: nextName,
+					quantity: args.quantity !== undefined ? args.quantity : current.quantity,
 					categoryId:
 						args.category !== undefined
 							? resolveCategoryId(db, args.category)

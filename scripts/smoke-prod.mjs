@@ -364,12 +364,25 @@ async function main() {
 			assert.equal(badOrigin.status, 403);
 			step('CSRF origin enforcement rejects missing/foreign Origin');
 
+			const badQuantity = await proxied(port, jar, '/items/new', {
+				method: 'POST',
+				body: new URLSearchParams({
+					name: 'Bad Quantity Server',
+					categoryId: 'cat_server',
+					status: 'stored',
+					quantity: '0'
+				})
+			});
+			assert.equal(badQuantity.status, 400, 'invalid quantity must be rejected');
+			assertContains(badQuantity.text(), 'Quantity must be a whole number', 'quantity validation message');
+
 			const create = await proxied(port, jar, '/items/new', {
 				method: 'POST',
 				body: new URLSearchParams({
 					name: 'Smoke Test Server',
 					categoryId: 'cat_server',
 					status: 'in_use',
+					quantity: '3',
 					manufacturer: 'Dell',
 					model: 'R720',
 					serialNumber: 'SMOKE-1'
@@ -385,6 +398,8 @@ async function main() {
 			assert.equal(detail.status, 200);
 			assertContains(detail.text(), 'Smoke Test Server', 'item detail');
 			assertContains(detail.text(), 'Dell', 'item detail manufacturer');
+			assertContains(detail.text(), 'Quantity', 'item detail quantity label');
+			assertContains(detail.text(), '>3<', 'item detail quantity value');
 
 			const edit = await proxied(port, jar, `/items/${itemId}/edit`, {
 				method: 'POST',
@@ -392,6 +407,7 @@ async function main() {
 					name: 'Smoke Test Server Updated',
 					categoryId: 'cat_server',
 					status: 'stored',
+					quantity: '2',
 					manufacturer: 'Dell',
 					model: 'R720',
 					serialNumber: 'SMOKE-1',
@@ -402,6 +418,7 @@ async function main() {
 			assert.equal(edit.status, 303);
 			const detail2 = await proxied(port, jar, `/items/${itemId}`);
 			assertContains(detail2.text(), 'Smoke Test Server Updated', 'updated detail');
+			assertContains(detail2.text(), '>2<', 'updated detail quantity');
 
 			const scan = await proxied(port, jar, `/api/scan?code=${encodeURIComponent(`${ORIGIN}/i/${itemId}`)}`);
 			assert.equal(scan.status, 200);
@@ -425,11 +442,14 @@ async function main() {
 			const payload = jsonExport.json();
 			assert.equal(payload.items.length, 1);
 			assert.equal(payload.items[0].name, 'Smoke Test Server Updated');
+			assert.equal(payload.items[0].quantity, 2);
 			assert.ok(!jsonExport.text().includes('password_hash'));
 			assert.ok(!jsonExport.text().includes('totp_secret'));
 			const csvExport = await proxied(port, jar, '/api/export?format=csv&status=stored');
 			assert.equal(csvExport.status, 200);
+			assertContains(csvExport.text(), 'ID;Name;Category;Status;Quantity;', 'CSV export header');
 			assertContains(csvExport.text(), 'Smoke Test Server Updated', 'CSV export');
+			assertContains(csvExport.text(), ';Server;stored;2;', 'CSV export quantity');
 			const zipExport = await proxied(port, jar, '/api/export?format=zip');
 			assert.equal(zipExport.status, 200);
 			assert.equal(zipExport.body.subarray(0, 2).toString(), 'PK');
@@ -535,21 +555,33 @@ async function main() {
 				name: 'MCP Smoke Switch',
 				category: 'Networking',
 				status: 'stored',
+				quantity: 3,
 				storageLocation: 'MCP Lab',
 				manufacturer: 'TP-Link',
 				notes: 'created via MCP'
 			});
 			assert.equal(createdItem.isError, false, createdItem.text);
 			assert.equal(createdItem.data.created, true);
+			assert.equal(createdItem.data.item.quantity, 3);
 			const mcpItemId = createdItem.data.item.id;
 
 			const updatedItem = await toolCall('update_item', {
 				id: mcpItemId,
 				status: 'in_use',
+				quantity: 5,
 				notes: 'updated via MCP'
 			});
 			assert.equal(updatedItem.isError, false, updatedItem.text);
 			assert.equal(updatedItem.data.item.status, 'in_use');
+			assert.equal(updatedItem.data.item.quantity, 5);
+
+			const fetchedItem = await toolCall('get_item', { id: mcpItemId });
+			assert.equal(fetchedItem.isError, false, fetchedItem.text);
+			assert.equal(fetchedItem.data.quantity, 5);
+
+			const overview = await toolCall('get_inventory_overview');
+			assert.equal(overview.isError, false, overview.text);
+			assert.equal(overview.data.totalQuantity, 7);
 
 			const scanCreated = await proxied(port, jar, `/api/scan?code=${mcpItemId}`);
 			const scanned = scanCreated.json().matches[0];

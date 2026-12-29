@@ -24,6 +24,7 @@ let dir: string;
 function input(overrides: Partial<ItemInput> = {}): ItemInput {
 	return {
 		name: 'Dell PowerEdge R720',
+		quantity: 1,
 		categoryId: 'cat_server',
 		status: 'in_use',
 		usageLocationId: null,
@@ -75,14 +76,14 @@ async function legacyCall(name: string, args: Record<string, unknown> = {}) {
 	});
 	expect(response.status).toBe(200);
 	const payload = await parseRpc(response);
-	const text = payload?.result?.content?.[0]?.text ?? '';
+	const text = payload?.result?.content?.[0]?.text ?? payload?.error?.message ?? '';
 	let data: any = null;
 	try {
 		data = JSON.parse(text);
 	} catch {
 		// plain-text error result
 	}
-	return { text, data, isError: Boolean(payload?.result?.isError) };
+	return { text, data, isError: Boolean(payload?.result?.isError || payload?.error) };
 }
 
 beforeEach(() => {
@@ -163,7 +164,7 @@ describe('MCP handler (2025-era stateless JSON-RPC)', () => {
 		expect((await parseRpc(pingResponse)).result).toEqual({});
 
 		// Create some base data.
-		createItem(db, input({ name: 'Dell PowerEdge R720', barcode: '0123456789012' }));
+		createItem(db, input({ name: 'Dell PowerEdge R720', quantity: 3, barcode: '0123456789012' }));
 		createItem(
 			db,
 			input({
@@ -231,16 +232,20 @@ describe('MCP handler (2025-era stateless JSON-RPC)', () => {
 		expect(tools.get('delete_item')?.annotations?.destructiveHint).toBe(true);
 		expect(tools.get('create_item')?.inputSchema?.required).toContain('name');
 		expect(tools.get('create_item')?.inputSchema?.required).toContain('category');
+		expect(tools.get('create_item')?.inputSchema?.properties?.quantity).toBeTruthy();
+		expect(tools.get('update_item')?.inputSchema?.properties?.quantity).toBeTruthy();
 
 		// Read tools.
 		const overview = await legacyCall('get_inventory_overview');
 		expect(overview.isError).toBe(false);
 		expect(overview.data.totalItems).toBe(2);
+		expect(overview.data.totalQuantity).toBe(4);
 		expect(overview.data.categories.map((c: any) => c.name)).toContain('Networking');
 
 		const search = await legacyCall('search_items', { query: 'poweredge' });
 		expect(search.data.totalMatches).toBe(1);
 		expect(search.data.items[0].name).toBe('Dell PowerEdge R720');
+		expect(search.data.items[0].quantity).toBe(3);
 		const serverId = search.data.items[0].id as string;
 
 		const filtered = await legacyCall('search_items', { category: 'Networking', status: 'stored' });
@@ -255,6 +260,7 @@ describe('MCP handler (2025-era stateless JSON-RPC)', () => {
 		expect(detail.isError).toBe(false);
 		expect(detail.data.notes).toBe('Proxmox host');
 		expect(detail.data.barcode).toBe('0123456789012');
+		expect(detail.data.quantity).toBe(3);
 
 		const missing = await legacyCall('get_item', { id: 'AAAAAAAAAAAA' });
 		expect(missing.isError).toBe(true);
@@ -282,6 +288,7 @@ describe('MCP handler (2025-era stateless JSON-RPC)', () => {
 			name: 'Lab Switch',
 			category: 'networking',
 			status: 'in_use',
+			quantity: 4,
 			usageLocation: 'Rack 1',
 			storageLocation: 'Lab',
 			manufacturer: 'TP-Link',
@@ -296,6 +303,7 @@ describe('MCP handler (2025-era stateless JSON-RPC)', () => {
 		expect(created.data.item.usageLocation).toBe('Lab / Rack 1');
 		expect(created.data.item.storageLocation).toBe('Lab');
 		expect(created.data.item.status).toBe('in_use');
+		expect(created.data.item.quantity).toBe(4);
 
 		const createdBad = await legacyCall('create_item', { name: 'Bad', category: 'Nonexistent' });
 		expect(createdBad.isError).toBe(true);
@@ -312,29 +320,59 @@ describe('MCP handler (2025-era stateless JSON-RPC)', () => {
 		const updated = await legacyCall('update_item', {
 			id: itemId,
 			status: 'defective',
+			quantity: 2,
 			storageLocation: null,
 			notes: 'Fan noisy',
 			manufacturer: null
 		});
 		expect(updated.isError, updated.text).toBe(false);
 		expect(updated.data.item.status).toBe('defective');
+		expect(updated.data.item.quantity).toBe(2);
 		expect(updated.data.item.storageLocation).toBeNull();
 		expect(updated.data.item.usageLocation).toBe('Lab / Rack 1');
 		expect(updated.data.item.manufacturer).toBeNull();
 		const detailAfter = await legacyCall('get_item', { id: itemId });
 		expect(detailAfter.data.notes).toBe('Fan noisy');
 		expect(detailAfter.data.model).toBe('TL-SG108E');
+		expect(detailAfter.data.quantity).toBe(2);
 
 		// Hierarchy: component cannot be deleted before children are gone.
 		const component = await legacyCall('create_item', {
 			name: 'SFP Module',
 			category: 'Networking',
+			quantity: 8,
 			installedIn: itemId
 		});
 		expect(component.isError).toBe(false);
+		expect(component.data.item.quantity).toBe(8);
 		const componentId = component.data.item.id as string;
 		const parentDetail = await legacyCall('get_item', { id: itemId });
 		expect(parentDetail.data.components.map((c: any) => c.id)).toContain(componentId);
+		expect(parentDetail.data.components.find((c: any) => c.id === componentId).quantity).toBe(8);
+
+		// Quantity defaults to 1 and rejects invalid or null values.
+		const defaultQty = await legacyCall('create_item', {
+			name: 'Default Quantity Module',
+			category: 'Networking'
+		});
+		expect(defaultQty.isError).toBe(false);
+		expect(defaultQty.data.item.quantity).toBe(1);
+		await legacyCall('delete_item', { id: defaultQty.data.item.id });
+
+		const badQtyCreate = await legacyCall('create_item', {
+			name: 'Bad Quantity',
+			category: 'Server',
+			quantity: 0
+		});
+		expect(badQtyCreate.isError).toBe(true);
+		const badQtyNull = await legacyCall('update_item', { id: itemId, quantity: null });
+		expect(badQtyNull.isError).toBe(true);
+		const badQtyZero = await legacyCall('update_item', { id: itemId, quantity: 0 });
+		expect(badQtyZero.isError).toBe(true);
+		const badQtyFloat = await legacyCall('update_item', { id: itemId, quantity: 1.5 });
+		expect(badQtyFloat.isError).toBe(true);
+		const badQtyTooLarge = await legacyCall('update_item', { id: itemId, quantity: 1000000 });
+		expect(badQtyTooLarge.isError).toBe(true);
 
 		const blockedDelete = await legacyCall('delete_item', { id: itemId });
 		expect(blockedDelete.isError).toBe(true);
@@ -386,6 +424,7 @@ describe('MCP handler (modern 2026-07-28 client)', () => {
 			const data = JSON.parse(content[0].text ?? '{}');
 			expect(data.totalMatches).toBe(1);
 			expect(data.items[0].name).toBe('Modern Protocol Server');
+			expect(data.items[0].quantity).toBe(1);
 		} finally {
 			await client.close();
 		}

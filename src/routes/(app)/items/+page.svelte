@@ -229,6 +229,7 @@
 								<th>Item</th>
 								<th>Category</th>
 								<th>Status</th>
+								<th class="w-16 text-right">Qty</th>
 								<th>Usage location</th>
 								<th>Storage location</th>
 								<th>Updated</th>
@@ -263,6 +264,7 @@
 									</td>
 									<td class="text-muted">{item.categoryName}</td>
 									<td><StatusBadge status={item.status} /></td>
+									<td class="text-right tabular-nums text-muted">{item.quantity}</td>
 									<td class="max-w-[200px] text-muted">
 										{#if item.usagePath}
 											<span class="line-clamp-2">{item.usagePath}</span>
@@ -303,7 +305,7 @@
 								<span class="font-semibold leading-snug">{item.name}</span>
 								<StatusBadge status={item.status} />
 							</div>
-							<p class="mt-1 text-xs text-muted">{item.categoryName}</p>
+							<p class="mt-1 text-xs text-muted">{item.categoryName} · Qty {item.quantity}</p>
 							<div class="mt-2 space-y-1 text-xs">
 								{#if item.usagePath}
 									<p class="text-muted"><span class="text-faint">In use:</span> {item.usagePath}</p>

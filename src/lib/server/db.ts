@@ -172,6 +172,13 @@ CREATE TABLE api_keys (
 );
 CREATE INDEX api_keys_revoked_idx ON api_keys(revoked_at);
 `
+	},
+	{
+		id: 3,
+		name: 'item_quantity',
+		sql: `
+ALTER TABLE items ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity >= 1);
+`
 	}
 ];
 

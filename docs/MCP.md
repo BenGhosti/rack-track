@@ -132,9 +132,9 @@ All tools return JSON as text content. Write tools are annotated with `readOnlyH
 
 | Tool | Parameters | Description |
 |---|---|---|
-| `get_inventory_overview` | – | Metrics: total count, status distribution, categories (with count), location count, items with photos |
-| `search_items` | `query?`, `status?`, `category?`, `location?`, `limit?` | Search/filter across name, manufacturer, model, serial number, barcode, notes, category, location. `location` matches usage **or** storage location path fragments. Default limit 25 (max. 100) |
-| `get_item` | `id` | Full details of an item: all fields, notes, parent (`installedIn`), components, photo metadata (without binary images) |
+| `get_inventory_overview` | – | Metrics: total item count, total unit quantity (`totalQuantity`), status distribution, categories (with count), location count, items with photos |
+| `search_items` | `query?`, `status?`, `category?`, `location?`, `limit?` | Search/filter across name, manufacturer, model, serial number, barcode, notes, category, location. Returns item summaries including `quantity`. `location` matches usage **or** storage location path fragments. Default limit 25 (max. 100) |
+| `get_item` | `id` | Full details of an item: all fields (including `quantity`), notes, parent (`installedIn`), components (with their quantities), photo metadata (without binary images) |
 | `find_by_code` | `code` | Lookup by barcode (including EAN-13/UPC-A equivalence), RackTrack label URL (`.../i/<id>`), or item ID |
 | `list_locations` | – | All locations as full paths (`Home / Office / Rack 1`) with counts of items in use/stored and sublocations |
 
@@ -144,12 +144,14 @@ Item IDs are output as `XXXX-XXXX-XXXX`; hyphens are optional on input.
 
 | Tool | Parameters | Description |
 |---|---|---|
-| `create_item` | `name`, `category`, `status?`, `usageLocation?`, `storageLocation?`, `installedIn?`, `manufacturer?`, `model?`, `serialNumber?`, `barcode?`, `notes?` | Create a new item. `category` must exist; locations are resolved via full path or unique name and are **not** created automatically. Default status: `stored`. Photos can still only be uploaded in the web UI |
-| `update_item` | `id` + any fields to change | Only provided fields are changed. Clear optional fields (`usageLocation`, `storageLocation`, `installedIn`, `manufacturer`, `model`, `serialNumber`, `barcode`, `notes`) with `null`. Cyclic component relationships are rejected |
+| `create_item` | `name`, `category`, `status?`, `quantity?`, `usageLocation?`, `storageLocation?`, `installedIn?`, `manufacturer?`, `model?`, `serialNumber?`, `barcode?`, `notes?` | Create a new item. `category` must exist; locations are resolved via full path or unique name and are **not** created automatically. Default status: `stored`; default quantity: `1`. Photos can still only be uploaded in the web UI |
+| `update_item` | `id` + any fields to change | Only provided fields are changed. Set `quantity` to a positive integer to change it (omit to keep it; `null` is rejected). Clear optional fields (`usageLocation`, `storageLocation`, `installedIn`, `manufacturer`, `model`, `serialNumber`, `barcode`, `notes`) with `null`. Cyclic component relationships are rejected |
 | `delete_item` | `id` | Deletes an item along with its photos. Fails as long as components are still installed in it. Not reversible |
 | `create_location` | `name`, `parent?` | Create a new location, optionally under an existing parent (path or unique name). Names must be unique among siblings |
 
 Status values: `in_use`, `stored`, `defective`, `retired`.
+
+Quantity values: whole number from `1` to `999999` (default `1`).
 
 ### Tool Call Examples
 
@@ -160,6 +162,7 @@ Status values: `in_use`, `stored`, `defective`, `retired`.
     "name": "TP-Link TL-SG108E",
     "category": "Networking",
     "status": "stored",
+    "quantity": 2,
     "storageLocation": "Home / Basement / Boxes / Box 2",
     "manufacturer": "TP-Link",
     "model": "TL-SG108E",
@@ -174,6 +177,7 @@ Status values: `in_use`, `stored`, `defective`, `retired`.
   "arguments": {
     "id": "7K3M-9QX2-AB4C",
     "status": "in_use",
+    "quantity": 3,
     "usageLocation": "Home / Office / Rack 1",
     "storageLocation": null,
     "notes": "Now in use as access switch"

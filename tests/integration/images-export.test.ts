@@ -30,6 +30,7 @@ let config: AppConfig;
 function input(overrides: Partial<ItemInput> = {}): ItemInput {
 	return {
 		name: 'Test Item',
+		quantity: 1,
 		categoryId: 'cat_other',
 		status: 'stored',
 		usageLocationId: null,
@@ -187,6 +188,7 @@ describe('exports', () => {
 			db,
 			input({
 				name: '=HYPERLINK("http://evil")',
+				quantity: 7,
 				categoryId: 'cat_server',
 				status: 'in_use',
 				manufacturer: 'Dell; Inc',
@@ -205,8 +207,9 @@ describe('exports', () => {
 		const image = await saveItemImage(db, config, formulaId, await jpegBuffer(32, 32));
 
 		const csv = buildCsv(db, emptyItemFilters());
-		expect(csv.startsWith('\uFEFFID;Name;Category;Status;')).toBe(true);
+		expect(csv.startsWith('\uFEFFID;Name;Category;Status;Quantity;')).toBe(true);
 		expect(csv).toContain('"\'=HYPERLINK(""http://evil"")"');
+		expect(csv).toContain(';Server;in_use;7;');
 		expect(csv).toContain('"Dell; Inc"');
 		expect(csv).toContain('"Line 1\nLine ""2""; end"');
 		expect(csv.split('\r\n').filter(Boolean)).toHaveLength(3);
@@ -219,6 +222,7 @@ describe('exports', () => {
 		const payload = buildExportPayload(db);
 		expect(payload.items).toHaveLength(2);
 		expect(payload.categories.length).toBeGreaterThanOrEqual(7);
+		expect(payload.items.find((item) => item.id === formulaId)?.quantity).toBe(7);
 		expect(payload.items.find((item) => item.id === formulaId)?.images[0].id).toBe(image.id);
 		const json = JSON.stringify(payload);
 		expect(json).not.toContain('password_hash');

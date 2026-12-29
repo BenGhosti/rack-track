@@ -27,7 +27,7 @@ It is built for a single admin account, protected by **password + TOTP + recover
 
 ## Highlights
 
-- **Inventory that fits real home labs** — items with category, status, manufacturer/model, serial number, barcode, notes, **separate usage and storage locations**, optional location tree and simple component hierarchy (e.g. RAM installed in a server).
+- **Inventory that fits real home labs** - items with category, status, **quantity for identical units**, manufacturer/model, serial number, barcode, notes, **separate usage and storage locations**, optional location tree and simple component hierarchy (e.g. RAM installed in a server).
 - **Photos built in** — up to 8 photos per item with a cover image, camera capture on mobile, server-side WebP re-encoding and metadata stripping (including GPS).
 - **Barcode & QR scanning** — native `BarcodeDetector` where available, ZXing fallback for live scanning, `jsQR`/ZXing photo fallback, and manual entry. Scans can find items, fill the barcode field, or create a new item with the scanned code.
 - **Printable QR labels** — simple A4 sheet (3 × 8 labels) with QR code, name and item ID; scanning a label opens the item after sign-in.

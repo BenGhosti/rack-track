@@ -208,6 +208,10 @@
 						<dt class="text-[11px] font-semibold uppercase tracking-wider text-faint">Status</dt>
 						<dd class="mt-0.5 text-sm">{STATUS_LABELS[item.status]}</dd>
 					</div>
+					<div>
+						<dt class="text-[11px] font-semibold uppercase tracking-wider text-faint">Quantity</dt>
+						<dd class="mt-0.5 text-sm">{item.quantity}</dd>
+					</div>
 				</dl>
 				{#if item.notes}
 					<div class="mt-5 border-t border-line pt-4">
@@ -240,6 +244,9 @@
 									<CornerDownRight size={15} class="shrink-0 text-faint" aria-hidden="true" />
 									<ItemThumb imageId={component.coverImageId} name={component.name} className="h-9 w-9" />
 									<span class="min-w-0 flex-1 truncate text-sm font-medium">{component.name}</span>
+									{#if component.quantity > 1}
+										<span class="shrink-0 rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-muted">×{component.quantity}</span>
+									{/if}
 									<StatusBadge status={component.status} />
 								</a>
 							</li>

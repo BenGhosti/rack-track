@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { CircleExclamationPoint, ImagePlus, ScanLine, Save } from '@lucide/svelte';
-	import { ITEM_STATUSES, STATUS_LABELS } from '$lib/constants';
+	import { ITEM_STATUSES, MAX_ITEM_QUANTITY, STATUS_LABELS } from '$lib/constants';
 	import ScannerDialog from './ScannerDialog.svelte';
 
 	interface FormOptions {
@@ -10,6 +10,7 @@
 	}
 	interface InitialValues {
 		name?: string;
+		quantity?: string;
 		categoryId?: string;
 		status?: string;
 		usageLocationId?: string;
@@ -42,6 +43,7 @@
 	const init = initial ?? {};
 
 	let name = $state(init.name ?? '');
+	let quantity = $state(init.quantity ?? '1');
 	let categoryId = $state(init.categoryId ?? '');
 	let status = $state(init.status ?? 'stored');
 	let usageLocationId = $state(init.usageLocationId ?? '');
@@ -101,6 +103,23 @@
 						<option value={itemStatus}>{STATUS_LABELS[itemStatus]}</option>
 					{/each}
 				</select>
+			</div>
+			<div>
+				<label class="label" for="item-quantity">Quantity <span class="text-danger">*</span></label>
+				<input
+					id="item-quantity"
+					name="quantity"
+					type="number"
+					class="input"
+					min="1"
+					max={MAX_ITEM_QUANTITY}
+					step="1"
+					inputmode="numeric"
+					value={quantity}
+					oninput={(event) => (quantity = event.currentTarget.value)}
+					required
+				/>
+				<p class="hint">How many identical units this item represents.</p>
 			</div>
 		</div>
 	</section>
