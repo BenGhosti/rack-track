@@ -34,7 +34,10 @@ export interface AppConfig {
 }
 
 const HEADER_MODES: ClientIpHeader[] = ['x-real-ip', 'cf-connecting-ip', 'x-forwarded-for'];
-const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash-lite';
+// Google's official "latest" alias for Flash-Lite: it keeps the same name while
+// Google hot-swaps the underlying model (with advance notice). Pin a specific
+// stable model via AI_MODEL if you prefer fixed versions.
+const DEFAULT_GEMINI_MODEL = 'gemini-flash-lite-latest';
 
 function parseAiConfig(env: NodeJS.ProcessEnv): AiConfig {
 	const rawUrl = env.AI_API_URL?.trim() ?? '';

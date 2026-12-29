@@ -8,11 +8,15 @@ import {
 import type { ChatMessage, ChatToolActivity } from '../chat-types';
 import { formatItemId, normalizeItemIdInput } from '../scan-utils';
 import { openAiMcpSession, type AiMcpTool } from './ai-mcp';
+import type { PendingDeleteConfirmation } from './chat';
 import { readChatImageFile } from './chat-images';
 import type { AppConfig } from './config';
 import type { Db } from './db';
+import { UserError } from './errors';
 import { saveItemImage } from './images';
+import { getItemSummary } from './items';
 import { logEvent } from './log';
+import { newUuid } from './crypto';
 
 const SYSTEM_PROMPT = `You are the built-in RackTrack inventory assistant.
 RackTrack is a self-hosted hardware inventory. You can read and update inventory through the provided MCP tools.
@@ -22,9 +26,10 @@ Rules:
 - Use the tools whenever the answer depends on inventory data. Never invent item IDs, locations, categories, counts, or item details.
 - Use get_inventory_overview and list_locations before creating items when you need valid category names or location paths. Categories must already exist. Locations can be created with create_location when the user asks for a new one.
 - Item IDs are 12-character codes displayed as XXXX-XXXX-XXXX. Only pass IDs returned by tools or explicitly provided by the user.
-- When the user attaches one or more photos and asks to add or create an item, inspect the photos and call create_item with the best details you can determine. The RackTrack app automatically attaches the user's photos from the current message to the first item created in that turn. Do not try to upload photos yourself. After create_item succeeds, tell the user which item was created and that the photo(s) were attached.
+- You can see photos attached to the user's messages. Photos from the current message can be saved to an item only with the attach_photos_to_item tool (never claim photos are attached unless that tool succeeds).
+- When the user asks to create an item from attached photo(s), inspect the photos, call create_item with the best details you can determine, then call attach_photos_to_item with the new item's ID to add the current message's photos. When the user asks to add photo(s) to an existing item, identify the item and call attach_photos_to_item with its ID. Pass photoNumbers (1-based) if the user refers to only some of the current photos. Do not attach photos when the user only asks a question about them or explicitly does not want them saved.
+- You can delete items with delete_item, but RackTrack always asks the user to confirm first. Call delete_item only when the user clearly asks to remove an item. When you call it, the app pauses the turn and shows a confirmation prompt; do not call delete_item again in the same turn and never claim an item was deleted before the confirmation succeeds. Deletion fails while components are installed in the item; resolve those first or explain what is blocking it.
 - Do not create duplicate items for the same request. If key details are missing (for example an unclear name or category), make reasonable assumptions when they are obvious from the photo or message; otherwise ask a short clarifying question.
-- Deletion is not available in this chat. If the user asks to delete an item, tell them to delete it in the RackTrack web interface.
 - Be concise, practical and friendly. Summarize what you changed after using write tools.`;
 
 const MAX_HISTORY_IMAGES = 6;
@@ -452,18 +457,157 @@ function parseToolArguments(
 	}
 }
 
-function extractCreatedItemId(resultText: string): string | null {
-	try {
-		const parsed = JSON.parse(resultText) as unknown;
-		if (!parsed || typeof parsed !== 'object') return null;
-		const record = parsed as { created?: unknown; item?: unknown };
-		if (record.created !== true || !record.item || typeof record.item !== 'object') return null;
-		const id = (record.item as { id?: unknown }).id;
-		if (typeof id !== 'string' || !id.trim()) return null;
-		return normalizeItemIdInput(id);
-	} catch {
-		return null;
+const ATTACH_PHOTOS_TOOL: AiMcpTool = {
+	name: 'attach_photos_to_item',
+	description:
+		"Attach photos from the user's current chat message to an existing inventory item. Use this after create_item or with an existing item's ID when the user wants the current photos stored in the item entry. Only photos from the current user message are available; an item can have at most 8 photos.",
+	inputSchema: {
+		type: 'object',
+		properties: {
+			itemId: {
+				type: 'string',
+				description: 'Target item ID (dashes optional).'
+			},
+			photoNumbers: {
+				type: 'array',
+				items: { type: 'integer', minimum: 1 },
+				description:
+					'Optional 1-based photo numbers from the current message (1 = first attached photo). Omit to attach all photos from the current message.'
+			}
+		},
+		required: ['itemId'],
+		additionalProperties: false
 	}
+};
+
+async function executeAttachPhotosTool(
+	db: Db,
+	config: AppConfig,
+	conversationId: string,
+	args: Record<string, unknown>,
+	imageBuffers: Array<Buffer | null>
+): Promise<{ text: string; isError: boolean; activity: ChatToolActivity }> {
+	const rawItemId = typeof args.itemId === 'string' ? args.itemId : '';
+	const itemId = normalizeItemIdInput(rawItemId);
+	const item = itemId ? getItemSummary(db, itemId) : null;
+	if (!item) {
+		const message = `Item "${rawItemId}" was not found. Use search_items to find a valid item ID.`;
+		return {
+			text: message,
+			isError: true,
+			activity: { name: 'attach_photos_to_item', ok: false, summary: 'Item not found' }
+		};
+	}
+	if (imageBuffers.length === 0) {
+		const message = 'The current user message has no attached photos to save.';
+		return {
+			text: message,
+			isError: true,
+			activity: { name: 'attach_photos_to_item', ok: false, summary: 'No photos in this message' }
+		};
+	}
+
+	let selectedIndexes: number[];
+	if (args.photoNumbers === undefined || args.photoNumbers === null) {
+		selectedIndexes = imageBuffers.map((_, index) => index);
+	} else if (
+		Array.isArray(args.photoNumbers) &&
+		args.photoNumbers.length > 0 &&
+		args.photoNumbers.every(
+			(value) =>
+				typeof value === 'number' &&
+				Number.isInteger(value) &&
+				value >= 1 &&
+				value <= imageBuffers.length
+		)
+	) {
+		selectedIndexes = [...new Set(args.photoNumbers as number[])]
+			.map((value) => value - 1)
+			.sort((a, b) => a - b);
+	} else {
+		const message = `photoNumbers must be an array of photo numbers between 1 and ${imageBuffers.length}.`;
+		return {
+			text: message,
+			isError: true,
+			activity: { name: 'attach_photos_to_item', ok: false, summary: 'Invalid photo selection' }
+		};
+	}
+
+	let attached = 0;
+	const failures: Array<{ photo: number; error: string }> = [];
+	for (const index of selectedIndexes) {
+		const buffer = imageBuffers[index];
+		if (!buffer) {
+			failures.push({ photo: index + 1, error: 'Photo file is no longer available.' });
+			continue;
+		}
+		try {
+			await saveItemImage(db, config, itemId, buffer);
+			attached++;
+		} catch (error) {
+			if (error instanceof UserError) {
+				failures.push({ photo: index + 1, error: error.message });
+			} else {
+				logEvent('ai.item.photo_attach_failed', {
+					conversationId,
+					itemId: formatItemId(itemId),
+					photo: index + 1,
+					reason: error instanceof Error ? error.name : 'unknown'
+				});
+				failures.push({ photo: index + 1, error: 'Could not store the photo.' });
+			}
+		}
+	}
+
+	const label = `${item.name} (${formatItemId(itemId)})`;
+	if (attached === 0) {
+		const reason = failures[0]?.error ?? 'No photos could be attached.';
+		return {
+			text: JSON.stringify(
+				{
+					attached: 0,
+					failed: failures.length,
+					item: { id: formatItemId(itemId), name: item.name },
+					failures
+				},
+				null,
+				2
+			),
+			isError: true,
+			activity: {
+				name: 'attach_photos_to_item',
+				ok: false,
+				summary: `Could not attach photos to ${label}: ${reason}`.slice(0, 300)
+			}
+		};
+	}
+	logEvent('ai.item.photos_attached', {
+		conversationId,
+		itemId: formatItemId(itemId),
+		attached,
+		requested: selectedIndexes.length
+	});
+	return {
+		text: JSON.stringify(
+			{
+				attached,
+				failed: failures.length,
+				item: { id: formatItemId(itemId), name: item.name },
+				photos: selectedIndexes.map((index) => index + 1),
+				failures
+			},
+			null,
+			2
+		),
+		isError: false,
+		activity: {
+			name: 'attach_photos_to_item',
+			ok: true,
+			summary: `Attached ${attached} photo${attached === 1 ? '' : 's'} to ${label}${
+				failures.length > 0 ? ` (${failures.length} failed)` : ''
+			}`.slice(0, 300)
+		}
+	};
 }
 
 function loadImageBuffer(
@@ -569,38 +713,7 @@ function truncateToolResult(resultText: string): string {
 	return `${text.slice(0, MAX_AI_TOOL_RESULT_CHARS)}\n…[tool output truncated]`;
 }
 
-async function attachPhotosToCreatedItem(
-	db: Db,
-	config: AppConfig,
-	itemId: string,
-	imageBuffers: Buffer[],
-	conversationId: string
-): Promise<{ attached: number; failed: number }> {
-	let attached = 0;
-	let failed = 0;
-	for (const buffer of imageBuffers) {
-		try {
-			await saveItemImage(db, config, itemId, buffer);
-			attached++;
-		} catch (error) {
-			failed++;
-			logEvent('ai.item.photo_attach_failed', {
-				conversationId,
-				itemId: formatItemId(itemId),
-				reason: error instanceof Error ? error.name : 'unknown'
-			});
-		}
-	}
-	if (attached > 0) {
-		logEvent('ai.item.photos_attached', {
-			conversationId,
-			itemId: formatItemId(itemId),
-			attached,
-			requested: imageBuffers.length
-		});
-	}
-	return { attached, failed };
-}
+
 
 export interface RunAiChatTurnOptions {
 	db: Db;
@@ -615,6 +728,7 @@ export interface RunAiChatTurnResult {
 	content: string;
 	toolActivity: ChatToolActivity[];
 	toolRounds: number;
+	pendingConfirmations: PendingDeleteConfirmation[];
 }
 
 export async function runAiChatTurn(
@@ -625,12 +739,14 @@ export async function runAiChatTurn(
 
 	try {
 		const messages = buildHistoryMessages(db, config, conversationId);
-		const currentImageBuffers = userMessage.images
-			.map((image) => loadImageBuffer(config, conversationId, image.id))
-			.filter((buffer): buffer is Buffer => buffer !== null);
+		// Keep positions aligned with the 1-based photo numbers shown in the chat UI.
+		const currentImageBuffers: Array<Buffer | null> = userMessage.images.map((image) =>
+			loadImageBuffer(config, conversationId, image.id)
+		);
+		const providerTools: AiMcpTool[] = [...mcp.tools, ATTACH_PHOTOS_TOOL];
 
 		const toolActivity: ChatToolActivity[] = [];
-		let autoAttachHandled = false;
+		const pendingConfirmations: PendingDeleteConfirmation[] = [];
 		let toolRounds = 0;
 
 		for (let round = 0; round <= MAX_AI_TOOL_ROUNDS; round++) {
@@ -638,7 +754,7 @@ export async function runAiChatTurn(
 			const assistant = await callProvider(
 				config,
 				messages,
-				allowTools ? mcp.tools : null,
+				allowTools ? providerTools : null,
 				signal,
 				round
 			);
@@ -651,7 +767,7 @@ export async function runAiChatTurn(
 						'The AI provider returned an empty response. Please try again.'
 					);
 				}
-				return { content, toolActivity, toolRounds };
+				return { content, toolActivity, toolRounds, pendingConfirmations: [] };
 			}
 
 			if (!allowTools) {
@@ -675,28 +791,88 @@ export async function runAiChatTurn(
 
 			for (const call of assistant.toolCalls) {
 				const parsedArgs = parseToolArguments(call.arguments);
-				let resultText: string;
-				let isError: boolean;
 				let args: Record<string, unknown> = {};
 
 				if (parsedArgs.error) {
-					resultText = parsedArgs.error;
-					isError = true;
-				} else {
-					args = parsedArgs.args;
-					try {
+					logEvent('ai.tool.called', { conversationId, tool: call.name, ok: false });
+					const activity = summarizeToolActivity(call.name, {}, parsedArgs.error, true);
+					toolActivity.push(activity);
+					onTool?.(activity);
+					messages.push({
+						role: 'tool',
+						tool_call_id: call.id,
+						content: truncateToolResult(parsedArgs.error)
+					});
+					continue;
+				}
+
+				args = parsedArgs.args;
+
+				if (call.name === 'delete_item') {
+					const rawId = typeof args.id === 'string' ? args.id : '';
+					const itemId = normalizeItemIdInput(rawId);
+					const item = itemId ? getItemSummary(db, itemId) : null;
+					if (!item) {
+						const errorText = `Item "${rawId}" was not found. Use search_items to find valid item IDs.`;
+						logEvent('ai.tool.called', { conversationId, tool: call.name, ok: false });
+						const activity = summarizeToolActivity(call.name, args, errorText, true);
+						toolActivity.push(activity);
+						onTool?.(activity);
+						messages.push({
+							role: 'tool',
+							tool_call_id: call.id,
+							content: truncateToolResult(errorText)
+						});
+						continue;
+					}
+					if (!pendingConfirmations.some((entry) => entry.itemId === itemId)) {
+						pendingConfirmations.push({
+							id: newUuid(),
+							itemId,
+							itemName: item.name,
+							args: { id: itemId }
+						});
+					}
+					logEvent('ai.delete.requested', {
+						conversationId,
+						itemId: formatItemId(itemId)
+					});
+					return {
+						content: `Please confirm deleting “${item.name}” (${formatItemId(itemId)}). I will only remove it after you approve the deletion below.`,
+						toolActivity,
+						toolRounds,
+						pendingConfirmations
+					};
+				}
+
+				let resultText: string;
+				let isError: boolean;
+				let activity: ChatToolActivity | null = null;
+				try {
+					if (call.name === 'attach_photos_to_item') {
+						const outcome = await executeAttachPhotosTool(
+							db,
+							config,
+							conversationId,
+							args,
+							currentImageBuffers
+						);
+						resultText = outcome.text;
+						isError = outcome.isError;
+						activity = outcome.activity;
+					} else {
 						const toolResult = await mcp.callTool(call.name, args);
 						resultText = toolResult.text;
 						isError = toolResult.isError;
-					} catch (error) {
-						logEvent('ai.tool.exception', {
-							conversationId,
-							tool: call.name,
-							reason: error instanceof Error ? error.name : 'unknown'
-						});
-						resultText = 'Tool execution failed.';
-						isError = true;
 					}
+				} catch (error) {
+					logEvent('ai.tool.exception', {
+						conversationId,
+						tool: call.name,
+						reason: error instanceof Error ? error.name : 'unknown'
+					});
+					resultText = 'Tool execution failed.';
+					isError = true;
 				}
 
 				logEvent('ai.tool.called', {
@@ -705,46 +881,16 @@ export async function runAiChatTurn(
 					ok: !isError
 				});
 
-				const activity = summarizeToolActivity(call.name, args, resultText, isError);
-				let photoNote = '';
-
-				if (
-					!isError &&
-					call.name === 'create_item' &&
-					!autoAttachHandled &&
-					currentImageBuffers.length > 0
-				) {
-					const createdId = extractCreatedItemId(resultText);
-					if (createdId) {
-						autoAttachHandled = true;
-						const attachment = await attachPhotosToCreatedItem(
-							db,
-							config,
-							createdId,
-							currentImageBuffers,
-							conversationId
-						);
-						if (attachment.attached > 0) {
-							photoNote = `\n\nSystem note: ${attachment.attached} photo(s) from the user's current message were automatically attached to this newly created item as its photos.${
-								attachment.failed > 0
-									? ` ${attachment.failed} photo(s) could not be attached.`
-									: ''
-							}`;
-							activity.summary = `${activity.summary} · ${attachment.attached} photo${attachment.attached === 1 ? '' : 's'} attached`;
-						} else if (attachment.failed > 0) {
-							photoNote =
-								"\n\nSystem note: The item was created, but the user's photos from this message could not be attached automatically.";
-						}
-					}
+				if (!activity) {
+					activity = summarizeToolActivity(call.name, args, resultText, isError);
 				}
-
 				toolActivity.push(activity);
 				onTool?.(activity);
 
 				messages.push({
 					role: 'tool',
 					tool_call_id: call.id,
-					content: truncateToolResult(resultText) + photoNote
+					content: truncateToolResult(resultText)
 				});
 			}
 		}

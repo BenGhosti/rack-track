@@ -9,7 +9,8 @@ import {
 	createConversation,
 	deleteConversation,
 	getConversationSummary,
-	isAiEnabled
+	isAiEnabled,
+	savePendingConfirmations
 } from '$lib/server/chat';
 import { getDb } from '$lib/server/db';
 import { UserError } from '$lib/server/errors';
@@ -135,9 +136,18 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 					onTool: (activity) => send({ type: 'tool', ...activity })
 				});
 
-				const assistantMessage = addMessage(db, conversationId, 'assistant', result.content, {
+				let assistantMessage = addMessage(db, conversationId, 'assistant', result.content, {
 					toolActivity: result.toolActivity
 				});
+				if (result.pendingConfirmations.length > 0) {
+					const pending = savePendingConfirmations(
+						db,
+						conversationId,
+						assistantMessage.id,
+						result.pendingConfirmations
+					);
+					assistantMessage = { ...assistantMessage, pendingConfirmations: pending };
+				}
 				const conversation = getConversationSummary(db, conversationId);
 				if (!conversation) throw new Error('Conversation disappeared during chat turn');
 
@@ -151,6 +161,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 					conversationId,
 					toolRounds: result.toolRounds,
 					toolCalls: result.toolActivity.length,
+					pendingConfirmations: result.pendingConfirmations.length,
 					images: userMessage.images.length,
 					username: locals.user?.username ?? null
 				});

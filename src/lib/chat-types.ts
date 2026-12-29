@@ -19,6 +19,12 @@ export interface ChatToolActivity {
 	summary: string;
 }
 
+export interface ChatConfirmation {
+	id: string;
+	summary: string;
+	createdAt: string;
+}
+
 export interface ChatMessage {
 	id: string;
 	conversationId: string;
@@ -26,6 +32,7 @@ export interface ChatMessage {
 	content: string;
 	toolActivity: ChatToolActivity[];
 	images: ChatImageMeta[];
+	pendingConfirmations: ChatConfirmation[];
 	createdAt: string;
 }
 

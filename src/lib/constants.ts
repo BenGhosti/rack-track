@@ -29,6 +29,7 @@ export const MAX_CHAT_HISTORY_CHARS = 60000;
 export const MAX_AI_TOOL_ROUNDS = 8;
 export const MAX_AI_TOOL_RESULT_CHARS = 60000;
 export const AI_PROVIDER_TIMEOUT_MS = 60_000;
+export const AI_CONFIRMATION_TTL_MS = 24 * 60 * 60 * 1000;
 
 export const ITEM_SORTS = ['updated', 'name', 'status', 'newest'] as const;
 export type ItemSort = (typeof ITEM_SORTS)[number];

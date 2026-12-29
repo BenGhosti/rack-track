@@ -19,24 +19,24 @@
 
 ![RackTrack dashboard in dark mode](docs/screenshots/dashboard-dark.png)
 
-RackTrack is a self-hosted hardware inventory for people who want to keep track of their own IT gear without a heavyweight asset-management system. It runs as **one small Docker container** on Unraid, stores everything in **SQLite** under `/config`, and works as an installable **PWA** on desktop and mobile.
+RackTrack is a self-hosted hardware inventory for home labs and small IT setups that want to track their gear without a heavyweight asset-management system. It runs as **one small Docker container** on Unraid, stores everything in **SQLite** under `/config`, and works as an installable **PWA** on desktop and mobile.
 
-It is built for a single admin account, protected by **password + TOTP + recovery codes**, and designed to sit behind an existing **nginx / Cloudflare** reverse proxy with strict proxy trust and HTTPS enforcement. An integrated **MCP server** lets AI assistants read and write the inventory via revocable API keys.
+RackTrack is built for a single admin account, protected by **password + TOTP + recovery codes**, and designed to sit behind an existing **nginx / Cloudflare** reverse proxy with strict proxy trust and HTTPS enforcement. An integrated **MCP server** lets external AI assistants read and write inventory through revocable API keys. An optional **in-app AI assistant** provides a mobile-first chat page with photo handling and confirmation-gated deletion.
 
 ---
 
 ## Highlights
 
-- **Inventory that fits real home labs** - items with category, status, **quantity for identical units**, manufacturer/model, serial number, barcode, notes, **separate usage and storage locations**, optional location tree and simple component hierarchy (e.g. RAM installed in a server).
+- **Inventory that fits real home labs** — items with category, status, **quantity for identical units**, manufacturer/model, serial number, barcode, notes, **separate usage and storage locations**, an optional location tree and a simple component hierarchy (for example RAM installed in a server).
 - **Photos built in** — up to 8 photos per item with a cover image, camera capture on mobile, server-side WebP re-encoding and metadata stripping (including GPS).
 - **Barcode & QR scanning** — native `BarcodeDetector` where available, ZXing fallback for live scanning, `jsQR`/ZXing photo fallback, and manual entry. Scans can find items, fill the barcode field, or create a new item with the scanned code.
 - **Printable QR labels** — simple A4 sheet (3 × 8 labels) with QR code, name and item ID; scanning a label opens the item after sign-in.
 - **Search, filters, exports** — full-text search across item fields, category, locations and parent names; filters for status, category, usage/storage location (including sub-locations); CSV (filtered) and JSON/ZIP export (including photos).
 - **MCP server with read & write access** — expose your inventory to Claude, VS Code, Cursor or any MCP-capable client. API keys are created and revoked in the admin UI; only hashes are stored.
-- **Optional in-app AI assistant** — enable it in Settings and chat with your inventory through the same MCP tools. Works with any OpenAI-compatible provider (including Gemini), supports multi-turn chat and up to 4 photos per message; photos can be auto-attached to a newly created item. Disabled by default and configured server-side via `.env`.
+- **Optional in-app AI assistant** — enable it in Settings and chat with your inventory through the same MCP tools. Works with any OpenAI-compatible provider (including Gemini), supports multi-turn conversations and up to 4 photos per message. On your instruction, the assistant can attach photos from the current message to a new or existing item entry. Item deletion is always gated behind an explicit confirmation button in the chat. Disabled by default and configured server-side via `.env`.
 - **Security by default** — single admin, Argon2id passwords, TOTP with replay protection, hashed session tokens, rate limiting, CSRF/origin checks, strict CSP with hash-only scripts, trusted-proxy-aware client IP resolution and HTTPS-only production mode.
 - **No external runtime dependencies** — no CDNs, analytics, telemetry or third-party requests; fonts, icons, QR generation and barcode decoding are bundled locally. (The optional AI assistant only contacts the provider endpoint you configure.)
-- **English UI**, dark theme by default with a light theme toggle, responsive desktop and mobile layouts, installable PWA with offline fallback page.
+- **English UI**, dark theme by default with a light theme toggle, responsive desktop and mobile layouts, installable PWA with an offline fallback page.
 
 ---
 
@@ -87,7 +87,7 @@ For a complete Unraid walkthrough (nginx, Cloudflare Origin Certificate / Full s
 | `PUID` / `PGID` / `UMASK` | no | Default `99` / `100` / `077` |
 | `TZ` | no | Timezone for logs/container, e.g. `Europe/Berlin` |
 | `AI_API_URL` | no | OpenAI-compatible API base URL or full `/chat/completions` endpoint (e.g. `https://generativelanguage.googleapis.com/v1beta/openai` for Gemini or `https://api.openai.com/v1`). Empty = AI assistant unavailable |
-| `AI_MODEL` | no | Model name. Optional for providers with a default; defaults to `gemini-2.5-flash-lite` for `generativelanguage.googleapis.com` |
+| `AI_MODEL` | no | Model name. Optional for providers with a default; defaults to the stable Gemini alias `gemini-flash-lite-latest` for `generativelanguage.googleapis.com`. Other Gemini aliases are `gemini-flash-latest` and `gemini-pro-latest`; pin a specific version via `AI_MODEL` if preferred |
 | `AI_API_KEY` | no | API key sent server-side as `Authorization: Bearer …`. Never exposed to the browser; omit for local endpoints without auth |
 
 Production must run via `docker compose` / `node server.mjs` (the wrapper captures the real socket peer IP and overwrites the internal peer header, so forwarding headers cannot be spoofed). `BODY_SIZE_LIMIT=40M` and `NODE_ENV=production` are set by the container image.
@@ -169,11 +169,12 @@ Keys can be revoked immediately at any time; auth reset removes all keys. Full r
 
 RackTrack can optionally provide a mobile-first chat page (`/chat`) that uses the same inventory tools as MCP:
 
-1. Configure an OpenAI-compatible provider in `.env` (`AI_API_URL`, optionally `AI_MODEL` and `AI_API_KEY`) and restart the container. `.env.example` includes Gemini and OpenAI examples. `compose.yaml` passes these variables through to the container.
+1. Configure an OpenAI-compatible provider in `.env` (`AI_API_URL`, optionally `AI_MODEL` and `AI_API_KEY`) and restart the container. `.env.example` includes Gemini and OpenAI examples. For Gemini, the default model is the stable alias `gemini-flash-lite-latest`. `compose.yaml` passes these variables through to the container.
 2. Sign in as admin and open **Settings → AI assistant**. The card shows the configured endpoint and model (never the API key). Turn the assistant **on**.
-3. Open **AI Chat** in the navigation. Ask about inventory, update items or attach up to 4 photos (JPEG/PNG/WebP/HEIC/AVIF, re-encoded to WebP without EXIF/GPS) and ask the assistant to create an item. When the assistant creates an item from photos in the same message, RackTrack automatically attaches those photos to the new item.
+3. Open **AI Chat** in the navigation. Ask about inventory, update items or attach up to 4 photos (JPEG/PNG/WebP/HEIC/AVIF, re-encoded to WebP without EXIF/GPS). To save photos to an item, ask the assistant to attach them to a new or existing item; photos from the current message are added through a dedicated tool to the item entry on that instruction.
+4. Deletion uses an explicit confirmation flow. When you ask the assistant to delete an item, it pauses and shows a **Confirm delete / Cancel** card in the chat. The item is removed only after you click **Confirm delete**; the server rejects direct tool execution without that confirmation. Pending prompts are one-time use and expire after 24 hours.
 
-The in-app assistant runs MCP tools in-process, so no API key is needed for it. `delete_item` is intentionally hidden and blocked; use the web UI to delete items. Conversations, messages, tool summaries and chat photos are stored in RackTrack's SQLite database and `/config/uploads/chat/`; chat photos are served only through the authenticated `/api/chat/images/[id]` endpoint. AI requests are rate-limited (40 per 10 minutes per IP) and the assistant can be switched off at any time in Settings.
+The in-app assistant runs MCP tools in-process, so no API key is needed for it. Conversations, messages, tool summaries, pending confirmation state and chat photos are stored in RackTrack's SQLite database and `/config/uploads/chat/`; chat photos are served only through the authenticated `/api/chat/images/[id]` endpoint. AI chat requests are rate-limited (40 per 10 minutes per IP) and the assistant can be switched off at any time in Settings.
 
 ---
 
@@ -187,7 +188,7 @@ The in-app assistant runs MCP tools in-process, so no API key is needed for it. 
 - **HTTP hardening:** CSP with hash-only scripts (no `unsafe-inline`/`unsafe-eval` for scripts), `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `COOP`, `X-Robots-Tag: noindex`, no-store for dynamic responses; HSTS at nginx.
 - **CSRF:** origin/referer validation for all state-changing cookie-authenticated requests; `/mcp` uses bearer API keys only (no cookies).
 - **Uploads:** authenticated only, max 12 MB / photo and 8 photos per item, format and pixel checks, sharp re-encode to WebP (strips EXIF/GPS), UUID filenames, served only through an authenticated image endpoint. Chat photos: max 6 MB and 4 images per message, normalized to 1600 px WebP, served only via authenticated `/api/chat/images/[id]`.
-- **AI provider:** optional and disabled by default; API key stays server-side, chat can invoke MCP tools except `delete_item`, and the provider receives the recent conversation (including recent photos).
+- **AI provider:** optional and disabled by default; API key stays server-side, the provider receives the recent conversation (including recent photos), and the assistant can invoke MCP tools. Deletion is deterministic and confirmation-gated: `delete_item` is refused unless executed by the authenticated `/api/chat/confirm` endpoint for a live pending confirmation.
 - **Data at rest:** SQLite, photos and backups live under `/config` with owner-only permissions (`99:100`, directories 0700, files 0600). They are **not encrypted at rest** — protect the NAS and your backups accordingly.
 - **Audit:** [`docs/AUDIT.md`](docs/AUDIT.md) documents the internal audit, six review findings (all fixed), the production smoke test, dependency audit and remaining risks. The full detail is in [`docs/SECURITY.md`](docs/SECURITY.md).
 
@@ -213,13 +214,13 @@ This removes the admin account, TOTP, recovery codes, sessions, challenges, rate
 
 ```bash
 npm run check        # 0 errors / 0 warnings
-npm test             # 52 unit & integration tests in 9 files
+npm test             # 53 unit & integration tests in 9 files
 npm run test:e2e     # full Playwright workflow (setup, CRUD, photos, scan, labels, MCP, login, mobile)
 npm run smoke:prod   # 17 production checks against server.mjs with simulated proxy headers
 npm audit --omit=dev # 0 vulnerabilities in production dependencies
 ```
 
-The E2E workflow covers first-run setup, theme persistence, location tree, items with photos and cover selection, component hierarchy, search/filters, CSV download, QR labels, manual scanning + QR photo fallback, Settings (categories, recovery codes, API key generation/use/revoke), logout/two-step login and mobile navigation. Integration tests cover both the 2025-era stateless MCP flow and the modern `2026-07-28` flow through the official MCP client, plus AI config parsing, chat photo storage/cleanup, in-process MCP tool filtering, provider streaming loop, photo auto-attach, multi-turn history and error/rate-limit handling.
+The E2E workflow covers first-run setup, theme persistence, location tree, items with photos and cover selection, component hierarchy, search/filters, CSV download, QR labels, manual scanning + QR photo fallback, Settings (categories, recovery codes, API key generation/use/revoke), logout/two-step login and mobile navigation. Integration tests cover both the 2025-era stateless MCP flow and the modern `2026-07-28` flow through the official MCP client, plus AI config parsing, chat photo storage/cleanup, in-process MCP tool gating, provider streaming loop, instruction-driven photo attachment to created and existing items, deletion confirmation and cancellation, multi-turn history and error/rate-limit handling.
 
 See [`docs/AUDIT.md`](docs/AUDIT.md) for the full audit report, including dev-tooling advisories that do not ship in the production image.
 

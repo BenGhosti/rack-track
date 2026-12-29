@@ -336,9 +336,10 @@
 					</span>
 				</div>
 				<p class="mt-2 text-sm text-muted">
-					Optional in-app chat assistant with photo attachment and access to the same inventory tools
-					as MCP. The provider is configured server-side via environment variables; the API key is
-					never sent to the browser.
+					Optional in-app chat assistant that can inspect photos, attach them to item entries on
+					request and access the same inventory tools as MCP. Deletions always require your
+					confirmation in the chat. The provider is configured server-side via environment variables;
+					the API key is never sent to the browser.
 				</p>
 
 				<dl class="mt-4 grid gap-2 rounded-xl border border-line bg-bg-elevated p-3.5 text-xs">
@@ -399,8 +400,9 @@
 				{:else}
 					<p class="hint">
 						When enabled, an <strong class="text-muted">AI Chat</strong> entry appears in the
-						navigation. The assistant can read and modify inventory via MCP tools (item deletion is
-						disabled there).
+						navigation. The assistant can read and modify inventory via MCP tools, attach current
+						photos to items on request, and delete items only after you confirm the deletion in the
+						chat.
 					</p>
 				{/if}
 			</section>

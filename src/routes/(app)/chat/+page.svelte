@@ -14,6 +14,7 @@
 	} from '@lucide/svelte';
 	import { onMount, tick, untrack } from 'svelte';
 	import type {
+		ChatConfirmation,
 		ChatConversation,
 		ChatMessage,
 		ChatStreamEvent,
@@ -56,6 +57,7 @@
 	let historyOpen = $state(false);
 	let loadingConversation = $state(false);
 	let deletingId = $state<string | null>(null);
+	let confirmingId = $state<string | null>(null);
 
 	let streaming = $state(false);
 	let streamStatus = $state('');
@@ -116,7 +118,7 @@
 	}
 
 	function startNewChat(): void {
-		if (streaming) return;
+		if (streaming || confirmingId) return;
 		activeId = null;
 		conversationTitle = 'New chat';
 		messages = [];
@@ -137,7 +139,7 @@
 	}
 
 	async function openConversation(id: string): Promise<void> {
-		if (streaming || loadingConversation) return;
+		if (streaming || loadingConversation || confirmingId) return;
 		historyOpen = false;
 		if (id === activeId) {
 			scrollToBottom('auto');
@@ -187,7 +189,7 @@
 	}
 
 	async function removeConversation(id: string, title: string): Promise<void> {
-		if (streaming || deletingId) return;
+		if (streaming || deletingId || confirmingId) return;
 		if (!window.confirm(`Delete conversation "${title}"? This cannot be undone.`)) return;
 		deletingId = id;
 		pageError = '';
@@ -223,6 +225,73 @@
 			pageError = error instanceof Error ? error.message : 'Could not delete the conversation.';
 		} finally {
 			deletingId = null;
+		}
+	}
+
+	async function reloadActiveConversation(): Promise<void> {
+		if (!activeId) return;
+		try {
+			const response = await fetch(`/api/chat/conversations/${encodeURIComponent(activeId)}`);
+			if (!response.ok) return;
+			const conversation = (await response.json()) as ChatConversation;
+			messages = conversation.messages;
+			conversationTitle = conversation.title;
+		} catch {
+			// Keep the state we already have.
+		}
+	}
+
+	async function resolveConfirmation(
+		confirmation: ChatConfirmation,
+		decision: 'confirm' | 'cancel'
+	): Promise<void> {
+		if (streaming || confirmingId) return;
+		errorMessage = '';
+		pageError = '';
+		confirmingId = confirmation.id;
+		try {
+			const response = await fetch('/api/chat/confirm', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ confirmationId: confirmation.id, decision })
+			});
+			let body: unknown = null;
+			try {
+				body = await response.json();
+			} catch {
+				body = null;
+			}
+			if (!response.ok) {
+				const message =
+					body &&
+					typeof body === 'object' &&
+					typeof (body as { error?: unknown }).error === 'string'
+						? (body as { error: string }).error
+						: 'Could not process the confirmation.';
+				throw new Error(message);
+			}
+			const payload = body as {
+				assistantMessage: ChatMessage;
+				conversation?: ConversationSummary;
+			};
+			messages = [
+				...messages.map((message) => ({
+					...message,
+					pendingConfirmations: message.pendingConfirmations.filter(
+						(entry) => entry.id !== confirmation.id
+					)
+				})),
+				payload.assistantMessage
+			];
+			if (payload.conversation) upsertConversation(payload.conversation);
+			await scrollToBottom('smooth');
+		} catch (error) {
+			errorMessage =
+				error instanceof Error ? error.message : 'Could not process the confirmation.';
+			await reloadActiveConversation();
+			await scrollToBottom('smooth');
+		} finally {
+			confirmingId = null;
 		}
 	}
 
@@ -350,7 +419,7 @@
 	}
 
 	async function sendMessage(): Promise<void> {
-		if (streaming || loadingConversation || processingImages) return;
+		if (streaming || loadingConversation || processingImages || confirmingId) return;
 		errorMessage = '';
 		pageError = '';
 		const content = input.trim();
@@ -584,7 +653,7 @@
 					class="btn btn-primary btn-sm"
 					type="button"
 					onclick={startNewChat}
-					disabled={streaming}
+					disabled={streaming || confirmingId !== null}
 				>
 					<Plus size={15} aria-hidden="true" /> New chat
 				</button>
@@ -774,6 +843,42 @@
 																<span class="min-w-0 break-words">· {activity.summary}</span>
 															{/if}
 														</span>
+													{/each}
+												</div>
+											{/if}
+											{#if message.pendingConfirmations.length > 0}
+												<div class="mt-2 space-y-2">
+													{#each message.pendingConfirmations as confirmation (confirmation.id)}
+														<div class="confirmation-card" role="group" aria-label="Delete confirmation">
+															<div class="min-w-0 flex-1">
+																<p class="text-xs font-semibold">{confirmation.summary}</p>
+																<p class="mt-0.5 text-[11px] text-faint">
+																	This permanently removes the item and its photos. This cannot be
+																	undone.
+																</p>
+															</div>
+															<div class="flex shrink-0 items-center gap-1.5">
+																<button
+																	type="button"
+																	class="btn btn-danger btn-sm"
+																	onclick={() => resolveConfirmation(confirmation, 'confirm')}
+																	disabled={streaming || confirmingId !== null}
+																>
+																	{#if confirmingId === confirmation.id}
+																		<LoaderCircle size={13} class="animate-spin" aria-hidden="true" />
+																	{/if}
+																	Confirm delete
+																</button>
+																<button
+																	type="button"
+																	class="btn btn-secondary btn-sm"
+																	onclick={() => resolveConfirmation(confirmation, 'cancel')}
+																	disabled={streaming || confirmingId !== null}
+																>
+																	Cancel
+																</button>
+															</div>
+														</div>
 													{/each}
 												</div>
 											{/if}
@@ -1043,6 +1148,17 @@
 	.tool-chip-error {
 		border-color: color-mix(in srgb, var(--danger) 40%, transparent);
 		color: var(--danger);
+	}
+	.confirmation-card {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.65rem;
+		border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+		border-radius: 0.75rem;
+		background: color-mix(in srgb, var(--danger) 8%, var(--bg-elevated));
+		padding: 0.65rem 0.75rem;
 	}
 	.chat-input {
 		min-height: 2.65rem;

@@ -1,8 +1,8 @@
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createRackTrackMcpServer } from './mcp';
 
-/** Destructive tools that are intentionally unavailable to the in-app assistant. */
-export const AI_BLOCKED_TOOLS = new Set(['delete_item']);
+/** Destructive tools that the in-app assistant may only run after explicit user confirmation. */
+export const AI_CONFIRMATION_REQUIRED_TOOLS = new Set(['delete_item']);
 
 export interface AiMcpTool {
 	name: string;
@@ -15,9 +15,18 @@ export interface AiMcpToolResult {
 	isError: boolean;
 }
 
+export interface AiMcpCallOptions {
+	/** Set only by the confirmation endpoint after the user approved a destructive action. */
+	confirmed?: boolean;
+}
+
 export interface AiMcpSession {
 	tools: AiMcpTool[];
-	callTool(name: string, args: Record<string, unknown>): Promise<AiMcpToolResult>;
+	callTool(
+		name: string,
+		args: Record<string, unknown>,
+		options?: AiMcpCallOptions
+	): Promise<AiMcpToolResult>;
 	close(): Promise<void>;
 }
 
@@ -41,23 +50,28 @@ export async function openAiMcpSession(): Promise<AiMcpSession> {
 	try {
 		await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
 		const listed = await client.listTools();
-		const tools: AiMcpTool[] = listed.tools
-			.filter((tool) => !AI_BLOCKED_TOOLS.has(tool.name))
-			.map((tool) => ({
-				name: tool.name,
-				description: tool.description ?? tool.title ?? tool.name,
-				inputSchema: (tool.inputSchema ?? {
-					type: 'object',
-					properties: {}
-				}) as Record<string, unknown>
-			}));
+		const tools: AiMcpTool[] = listed.tools.map((tool) => ({
+			name: tool.name,
+			description: tool.description ?? tool.title ?? tool.name,
+			inputSchema: (tool.inputSchema ?? {
+				type: 'object',
+				properties: {}
+			}) as Record<string, unknown>
+		}));
 		const allowed = new Set(tools.map((tool) => tool.name));
 
 		return {
 			tools,
-			async callTool(name: string, args: Record<string, unknown>): Promise<AiMcpToolResult> {
-				if (AI_BLOCKED_TOOLS.has(name)) {
-					return { text: 'This tool is disabled in the in-app assistant.', isError: true };
+			async callTool(
+				name: string,
+				args: Record<string, unknown>,
+				options: AiMcpCallOptions = {}
+			): Promise<AiMcpToolResult> {
+				if (AI_CONFIRMATION_REQUIRED_TOOLS.has(name) && !options.confirmed) {
+					return {
+						text: 'This tool requires explicit user confirmation in the RackTrack chat and cannot be executed directly.',
+						isError: true
+					};
 				}
 				if (!allowed.has(name)) {
 					return { text: `Unknown or unavailable tool: ${name}`, isError: true };

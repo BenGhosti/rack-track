@@ -325,10 +325,15 @@ describe('items and hierarchy', () => {
 					id: number;
 				}>
 			).map((migration) => migration.id);
-			expect(applied).toEqual([1, 2, 3, 4]);
+			expect(applied).toEqual([1, 2, 3, 4, 5]);
 			expect(
 				migrated
 					.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'chat_conversations'")
+					.get()
+			).toBeTruthy();
+			expect(
+				migrated
+					.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'chat_confirmations'")
 					.get()
 			).toBeTruthy();
 			expect(() =>

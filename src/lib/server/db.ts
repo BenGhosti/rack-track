@@ -215,6 +215,26 @@ CREATE TABLE chat_images (
 CREATE INDEX chat_images_message_idx ON chat_images(message_id);
 CREATE INDEX chat_images_conversation_idx ON chat_images(conversation_id);
 `
+	},
+	{
+		id: 5,
+		name: 'ai_confirmations',
+		sql: `
+CREATE TABLE chat_confirmations (
+	id TEXT PRIMARY KEY,
+	conversation_id TEXT NOT NULL REFERENCES chat_conversations(id) ON DELETE CASCADE,
+	message_id TEXT NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+	tool_name TEXT NOT NULL,
+	tool_args TEXT NOT NULL,
+	item_id TEXT NOT NULL,
+	item_name TEXT NOT NULL,
+	status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'cancelled', 'expired')),
+	created_at TEXT NOT NULL,
+	resolved_at TEXT
+);
+CREATE INDEX chat_confirmations_conversation_idx ON chat_confirmations(conversation_id, status);
+CREATE INDEX chat_confirmations_message_idx ON chat_confirmations(message_id);
+`
 	}
 ];
 

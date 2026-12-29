@@ -37,7 +37,7 @@ RACK_TRACK_APPDATA=/mnt/user/appdata/rack-track
 TZ=Europe/Berlin
 # Optional in-app AI assistant (leave AI_API_URL empty to keep it disabled):
 # AI_API_URL=https://generativelanguage.googleapis.com/v1beta/openai
-# AI_MODEL=gemini-2.5-flash-lite
+# AI_MODEL=gemini-flash-lite-latest
 # AI_API_KEY=your-api-key
 ```
 
@@ -115,7 +115,7 @@ Details, tool list (read + write) and client examples: [`MCP.md`](MCP.md). No ad
 1. Add `AI_API_URL` (any OpenAI-compatible API base URL or full `/chat/completions` endpoint), optionally `AI_MODEL` and `AI_API_KEY`, to `.env`. Leave `AI_API_URL` empty to disable the feature. `compose.yaml` passes these variables into the container.
 2. Recreate the container: `docker compose up -d`.
 3. Sign in as admin → **Settings → AI assistant**. The card shows the configured endpoint/model (never the key). Switch the assistant on.
-4. **AI Chat** now appears in the navigation. The chat page accepts text and up to 4 photos per message; the assistant uses the same MCP tools as `/mcp` (except `delete_item`, which is blocked there).
+4. **AI Chat** now appears in the navigation. The chat page accepts text and up to 4 photos per message; the assistant uses the same MCP tools as `/mcp`. On your instruction it can attach the current message's photos to a new or existing item. Item deletion always requires an explicit **Confirm delete** click in the chat; direct tool execution is refused on the server.
 5. To turn it off again, switch it off in Settings. Existing conversations/photos remain until deleted from the chat page.
 
 Configuration examples, photo limits, privacy notes and troubleshooting: [`MCP.md`](MCP.md#7-in-app-ai-assistant-optional).
