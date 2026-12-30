@@ -308,7 +308,12 @@ describe('AI chat route', () => {
 		let createdItemId = '';
 		let imagesRightAfterCreate = -1;
 
-		const toolCall = (id: string, name: string, args: Record<string, unknown>) => ({
+		const toolCall = (
+			id: string,
+			name: string,
+			args: Record<string, unknown>,
+			extraContent?: Record<string, unknown>
+		) => ({
 			body: {
 				choices: [
 					{
@@ -319,7 +324,8 @@ describe('AI chat route', () => {
 								{
 									id,
 									type: 'function',
-									function: { name, arguments: JSON.stringify(args) }
+									function: { name, arguments: JSON.stringify(args) },
+									...(extraContent ? { extra_content: extraContent } : {})
 								}
 							]
 						}
@@ -327,6 +333,7 @@ describe('AI chat route', () => {
 				]
 			}
 		});
+		const thoughtSignature = { google: { thought_signature: 'test-thought-signature' } };
 		const finalReply = (content: string) => ({
 			body: { choices: [{ message: { role: 'assistant', content } }] }
 		});
@@ -353,12 +360,17 @@ describe('AI chat route', () => {
 
 			if (userText.includes('Add this drive from the photo')) {
 				if (!toolResults.has('call_create_1')) {
-					return toolCall('call_create_1', 'create_item', {
-						name: 'Photo Drive',
-						category: 'Storage',
-						status: 'stored',
-						manufacturer: 'Test'
-					});
+					return toolCall(
+						'call_create_1',
+						'create_item',
+						{
+							name: 'Photo Drive',
+							category: 'Storage',
+							status: 'stored',
+							manufacturer: 'Test'
+						},
+						thoughtSignature
+					);
 				}
 				if (!toolResults.has('call_attach_1')) {
 					return toolCall('call_attach_1', 'attach_photos_to_item', {
@@ -431,6 +443,15 @@ describe('AI chat route', () => {
 			(message: any) => message.role === 'tool' && message.tool_call_id === 'call_create_1'
 		);
 		expect(createToolResult.content).not.toContain('automatically attached');
+		const echoedAssistantCall = providerRequests[1].body.messages.find(
+			(message: any) => message.role === 'assistant'
+		);
+		expect(echoedAssistantCall.tool_calls[0]).toMatchObject({
+			id: 'call_create_1',
+			type: 'function',
+			function: { name: 'create_item' },
+			extra_content: thoughtSignature
+		});
 		const attachToolResult = providerRequests[2].body.messages.find(
 			(message: any) => message.role === 'tool' && message.tool_call_id === 'call_attach_1'
 		);
@@ -732,5 +753,23 @@ describe('AI chat route', () => {
 		const conversation = getConversation(db, conversationId)!;
 		expect(conversation.messages).toHaveLength(1);
 		expect(conversation.messages[0].role).toBe('user');
+
+		providerResponder = () => ({
+			status: 400,
+			body: [
+				{
+					error: {
+						message:
+							'Function call is missing a thought_signature in functionCall parts.'
+					}
+				}
+			]
+		});
+		const badRequestResponse = await postChat(config, { message: 'Trigger 400' });
+		expect(badRequestResponse.status).toBe(200);
+		const badRequestEvents = parseNdjson(await badRequestResponse.text());
+		const badRequestError = badRequestEvents.find((event) => event.type === 'error');
+		expect(badRequestError.error).toContain('HTTP 400');
+		expect(badRequestError.error).toContain('thought_signature');
 	});
 });

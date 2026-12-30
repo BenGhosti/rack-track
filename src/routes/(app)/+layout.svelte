@@ -202,27 +202,32 @@
 
 	<nav class="no-print bottom-nav fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg-elevated/95 backdrop-blur-xl lg:hidden" aria-label="Mobile navigation">
 		<div
-			class="mx-auto grid h-16 max-w-lg {data.aiEnabled ? 'grid-cols-6' : 'grid-cols-5'} items-center px-2"
+			class="mx-auto grid h-16 max-w-lg {data.aiEnabled ? 'grid-cols-6' : 'grid-cols-5'} items-center px-1 sm:px-2"
 		>
 			{#each nav as item}
 				{@const active = item.match(page.url.pathname)}
-				{#if item.href === '/scan'}
-					<a href={item.href} class="flex flex-col items-center justify-center gap-0.5" aria-label="Scan code">
-						<span class="-mt-6 flex h-13 w-13 items-center justify-center rounded-2xl bg-accent text-accent-fg shadow-lg shadow-accent/25">
-							<ScanLine size={24} aria-hidden="true" />
+				{#if item.href === '/scan' || item.href === '/chat'}
+					<a
+						href={item.href}
+						class="flex min-w-0 flex-col items-center justify-center gap-0.5"
+						aria-label={item.href === '/scan' ? 'Scan code' : 'AI Chat'}
+						aria-current={active ? 'page' : undefined}
+					>
+						<span class="nav-raised -mt-6 flex h-13 w-13 items-center justify-center rounded-2xl bg-accent text-accent-fg shadow-lg shadow-accent/25">
+							<item.icon size={24} aria-hidden="true" />
 						</span>
-						<span class="text-[10px] font-semibold text-accent">Scan</span>
+						<span class="nav-label whitespace-nowrap text-[10px] font-semibold text-accent">{item.label}</span>
 					</a>
 				{:else}
 					<a
 						href={item.href}
-						class="flex flex-col items-center justify-center gap-1 py-1 text-[10px] font-medium {active
+						class="flex min-w-0 flex-col items-center justify-center gap-1 py-1 text-center text-[10px] font-medium {active
 							? 'text-accent'
 							: 'text-faint'}"
 						aria-current={active ? 'page' : undefined}
 					>
 						<item.icon size={20} strokeWidth={active ? 2.3 : 1.9} aria-hidden="true" />
-						{item.label}
+						<span class="nav-label whitespace-nowrap">{item.label}</span>
 					</a>
 				{/if}
 			{/each}
@@ -233,6 +238,16 @@
 <style>
 	.bottom-nav {
 		padding-bottom: env(safe-area-inset-bottom);
+	}
+
+	@media (max-width: 359px) {
+		.bottom-nav .nav-raised {
+			width: 3rem;
+			height: 3rem;
+		}
+		.bottom-nav .nav-label {
+			font-size: 0.5625rem;
+		}
 	}
 
 	@media print {

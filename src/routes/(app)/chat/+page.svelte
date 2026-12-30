@@ -760,7 +760,7 @@
 					bind:this={messagesEl}
 				>
 					{#if messages.length === 0 && !pendingUser}
-						<div class="flex h-full flex-col items-center justify-center px-2 py-6 text-center">
+						<div class="flex min-h-full flex-col items-center justify-center px-2 py-6 text-center">
 							<div
 								class="flex h-14 w-14 items-center justify-center rounded-2xl bg-accent/10 text-accent"
 							>
@@ -1055,7 +1055,7 @@
 							bind:value={input}
 							class="textarea chat-input min-w-0 flex-1"
 							rows="1"
-							placeholder="Ask about your inventory…"
+							placeholder="Message…"
 							maxlength={MAX_CHAT_MESSAGE_LENGTH}
 							onkeydown={handleKeydown}
 							oninput={resizeInput}

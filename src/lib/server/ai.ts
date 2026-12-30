@@ -51,6 +51,12 @@ interface ProviderToolCall {
 	id: string;
 	name: string;
 	arguments: string;
+	/**
+	 * Opaque provider-specific metadata such as Gemini's
+	 * `extra_content.google.thought_signature`. Must be sent back unchanged on the
+	 * assistant tool_calls entry in the next provider round.
+	 */
+	extraContent?: Record<string, unknown>;
 }
 
 interface ProviderAssistantMessage {
@@ -65,6 +71,7 @@ interface ProviderMessage {
 		id: string;
 		type: 'function';
 		function: { name: string; arguments: string };
+		extra_content?: Record<string, unknown>;
 	}>;
 	tool_call_id?: string;
 }
@@ -92,8 +99,10 @@ function extractTextContent(content: unknown): string {
 function extractProviderErrorDetail(bodyText: string): string | null {
 	try {
 		const parsed = JSON.parse(bodyText) as unknown;
-		if (parsed && typeof parsed === 'object') {
-			const record = parsed as { error?: unknown; message?: unknown };
+		const candidates = Array.isArray(parsed) ? parsed : [parsed];
+		for (const candidate of candidates) {
+			if (!candidate || typeof candidate !== 'object') continue;
+			const record = candidate as { error?: unknown; message?: unknown };
 			const nested = record.error;
 			if (nested && typeof nested === 'object') {
 				const message = (nested as { message?: unknown }).message;
@@ -173,6 +182,7 @@ function parseProviderAssistantMessage(payload: unknown, round: number): Provide
 			const callRecord = rawCall as {
 				id?: unknown;
 				function?: { name?: unknown; arguments?: unknown };
+				extra_content?: unknown;
 			};
 			const name = callRecord.function?.name;
 			if (typeof name !== 'string' || !name.trim()) continue;
@@ -187,7 +197,13 @@ function parseProviderAssistantMessage(payload: unknown, round: number): Provide
 				typeof callRecord.id === 'string' && callRecord.id.trim()
 					? callRecord.id.trim()
 					: `call_${round}_${toolCalls.length}`;
-			toolCalls.push({ id, name: name.trim(), arguments: argsText });
+			const extraContent =
+				callRecord.extra_content &&
+				typeof callRecord.extra_content === 'object' &&
+				!Array.isArray(callRecord.extra_content)
+					? (callRecord.extra_content as Record<string, unknown>)
+					: undefined;
+			toolCalls.push({ id, name: name.trim(), arguments: argsText, extraContent });
 		}
 	}
 
@@ -785,7 +801,8 @@ export async function runAiChatTurn(
 				tool_calls: assistant.toolCalls.map((call) => ({
 					id: call.id,
 					type: 'function',
-					function: { name: call.name, arguments: call.arguments }
+					function: { name: call.name, arguments: call.arguments },
+					...(call.extraContent ? { extra_content: call.extraContent } : {})
 				}))
 			});
 

@@ -159,7 +159,7 @@
 	{/if}
 
 	<div class="grid items-start gap-5 lg:grid-cols-2">
-		<div class="space-y-5">
+		<div class="min-w-0 space-y-5">
 			<section class="card p-5 sm:p-6">
 				<div class="flex items-center gap-2 text-accent">
 					<LockKeyhole size={18} aria-hidden="true" />
@@ -318,7 +318,7 @@
 			</section>
 		</div>
 
-		<div class="space-y-5">
+		<div class="min-w-0 space-y-5">
 			<section class="card p-5 sm:p-6">
 				<div class="flex items-start justify-between gap-3">
 					<div class="flex items-center gap-2 text-accent">
