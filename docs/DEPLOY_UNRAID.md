@@ -142,7 +142,7 @@ docker compose logs --tail=30 rack-track
 
 **Restore:** Stop the container, replace the appdata folder with the backup, start the container. Permissions are set to `99:100` on startup.
 
-**Logical export in the app:** Settings → Export & Backup: JSON (all data without photos/secrets), ZIP (including all photos) and CSV. In the ZIP, photos are the stored WebP variants (max. 2048 px + thumbnail).
+**Logical export in the app:** Settings → Export & Backup: JSON (all data without photos/secrets), ZIP (including all photos) and CSV. In the ZIP, photos are the stored WebP variants (max. 2560 px + thumbnail).
 
 **Note:** Data is stored unencrypted under `/config` (file permissions only for `99:100`, directories 700/files 600). Protect backups accordingly (encrypted/offsite). API keys are stored only as SHA-256 hashes in the DB.
 

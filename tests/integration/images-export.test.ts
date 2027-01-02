@@ -4,6 +4,7 @@ import path from 'node:path';
 import { unzipSync } from 'fflate';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ITEM_IMAGE_MAX_DIMENSION } from '../../src/lib/constants';
 import { parseConfig, type AppConfig } from '../../src/lib/server/config';
 import { closeDb, getDb } from '../../src/lib/server/db';
 import { UserError } from '../../src/lib/server/errors';
@@ -131,6 +132,32 @@ describe('photo pipeline', () => {
 		// Deleting the last photo removes the item's upload directory.
 		deleteItemImage(db, config, itemId, first.id);
 		expect(fs.existsSync(path.join(config.uploadsDir, 'items', itemId))).toBe(false);
+	});
+
+	it('retains high-resolution detail in full-size item photos', async () => {
+		const db = getDb();
+		const itemId = createItem(db, input({ name: 'Hi-Res Photo Item' }));
+		const source = await sharp({
+			create: { width: 3000, height: 1500, channels: 3, background: { r: 30, g: 140, b: 200 } }
+		})
+			.jpeg({ quality: 92 })
+			.toBuffer();
+		const image = await saveItemImage(db, config, itemId, source);
+		expect(image.width).toBe(ITEM_IMAGE_MAX_DIMENSION);
+		expect(image.height).toBe(ITEM_IMAGE_MAX_DIMENSION / 2);
+
+		const fullMeta = await sharp(
+			fs.readFileSync(imageFilePath(config, itemId, image.id, 'full'))
+		).metadata();
+		expect(fullMeta.format).toBe('webp');
+		expect(fullMeta.width).toBe(ITEM_IMAGE_MAX_DIMENSION);
+		expect(fullMeta.height).toBe(ITEM_IMAGE_MAX_DIMENSION / 2);
+
+		const thumbMeta = await sharp(
+			fs.readFileSync(imageFilePath(config, itemId, image.id, 'thumb'))
+		).metadata();
+		expect(thumbMeta.width).toBe(480);
+		expect(thumbMeta.height).toBe(240);
 	});
 
 	it('rejects invalid uploads and enforces the photo limit and delete cleanup', async () => {

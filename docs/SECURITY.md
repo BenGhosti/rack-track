@@ -68,11 +68,11 @@ Known limitation: TOTP codes are accepted globally only once per time step. Afte
 
 - Upload only authenticated as admin; max. 12 MB per file, max. 8 photos per item; request body limit 40 MB (adapter/SvelteKit, nginx `client_max_body_size 40m`).
 - Validation via `sharp`: only JPEG/PNG/WebP/HEIF/AVIF (SVG/GIF/executable content rejected), pixel limit 40 MP, no animations.
-- Re-encoding to WebP (max. 2048 px "full" + 480 px thumbnail, quality 82/76) removes metadata (EXIF incl. GPS) and neutralizes polyglots. Filenames are UUID-based; paths are built only from DB IDs/UUIDs, never from user input.
+- Re-encoding to WebP (max. 2560 px "full" + 480 px thumbnail, quality 90/78) removes metadata (EXIF incl. GPS) and neutralizes polyglots. Filenames are UUID-based; paths are built only from DB IDs/UUIDs, never from user input.
 - Storage under `/config/uploads/items/<itemId>/<imageId>-full.webp` or `-thumb.webp` with mode 0600/0700.
 - Delivery exclusively via `/api/images/[id]?variant=thumb|full` after session check; `Cache-Control: private, max-age=86400`, ETag, `Content-Type: image/webp`, `nosniff`. No static serving of `/config`.
 - When deleting an item/image, the DB entry and files are removed; orphaned files are cleaned up on item deletion.
-- **Chat photos:** uploaded via authenticated, CSRF-protected `POST /api/chat`; max. 4 photos per message, 6 MB per photo (base64 length and byte limits), same allowed formats and pixel limit as item photos, normalized to WebP up to 1600 px with EXIF/GPS stripped. Stored under `/config/uploads/chat/<conversationId>/<imageId>.webp` with 0600/0700 permissions, served only via authenticated `/api/chat/images/[id]` with ETag and `Cache-Control: private, max-age=86400`. Deleting a conversation removes the SQLite rows and the conversation's image directory.
+- **Chat photos:** uploaded via authenticated, CSRF-protected `POST /api/chat`; max. 4 photos per message, 6 MB per photo (base64 length and byte limits), same allowed formats and pixel limit as item photos, normalized to WebP up to 2560 px (quality 90) with EXIF/GPS stripped. Stored under `/config/uploads/chat/<conversationId>/<imageId>.webp` with 0600/0700 permissions, served only via authenticated `/api/chat/images/[id]` with ETag and `Cache-Control: private, max-age=86400`. Deleting a conversation removes the SQLite rows and the conversation's image directory.
 
 ## 6. Database, Export & Data at Rest
 

@@ -1,13 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
-import { MAX_CHAT_IMAGE_BYTES } from '../constants';
+import {
+	CHAT_IMAGE_MAX_DIMENSION,
+	CHAT_IMAGE_WEBP_QUALITY,
+	MAX_CHAT_IMAGE_BYTES
+} from '../constants';
 import type { AppConfig } from './config';
 import { UserError } from './errors';
 
 const ALLOWED_INPUT_FORMATS = new Set(['jpeg', 'png', 'webp', 'heif', 'avif']);
 const MAX_INPUT_PIXELS = 40_000_000;
-const MAX_STORED_DIMENSION = 1600;
 
 export interface ProcessedChatImage {
 	buffer: Buffer;
@@ -95,12 +98,12 @@ export async function processChatImageDataUrl(dataUrl: string): Promise<Processe
 		})
 			.rotate()
 			.resize({
-				width: MAX_STORED_DIMENSION,
-				height: MAX_STORED_DIMENSION,
+				width: CHAT_IMAGE_MAX_DIMENSION,
+				height: CHAT_IMAGE_MAX_DIMENSION,
 				fit: 'inside',
 				withoutEnlargement: true
 			})
-			.webp({ quality: 82, effort: 4 })
+			.webp({ quality: CHAT_IMAGE_WEBP_QUALITY, effort: 4 })
 			.toBuffer({ resolveWithObject: true });
 		return {
 			buffer: processed.data,

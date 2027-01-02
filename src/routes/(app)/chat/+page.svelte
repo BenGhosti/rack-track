@@ -24,7 +24,9 @@
 		ConversationSummary
 	} from '$lib/chat-types';
 	import {
+		CHAT_IMAGE_MAX_DIMENSION,
 		MAX_CHAT_IMAGES_PER_MESSAGE,
+		MAX_CHAT_IMAGE_BYTES,
 		MAX_CHAT_MESSAGE_LENGTH
 	} from '$lib/constants';
 	import { formatDateTime } from '$lib/format';
@@ -40,9 +42,11 @@
 		height: number;
 	}
 
-	const MAX_CLIENT_IMAGE_DIMENSION = 1600;
+	const MAX_CLIENT_IMAGE_DIMENSION = CHAT_IMAGE_MAX_DIMENSION;
 	const MAX_CLIENT_SOURCE_BYTES = 25 * 1024 * 1024;
-	const MAX_CLIENT_FALLBACK_BYTES = 5 * 1024 * 1024;
+	const MAX_CLIENT_DIRECT_BYTES = 5 * 1024 * 1024;
+	const MAX_CLIENT_FALLBACK_BYTES = MAX_CLIENT_DIRECT_BYTES;
+	const CLIENT_JPEG_QUALITIES = [0.92, 0.86, 0.8, 0.72, 0.62];
 
 	const examplePrompts = [
 		'Show me an overview of my inventory.',
@@ -330,10 +334,19 @@
 			const sourceWidth = image.naturalWidth;
 			const sourceHeight = image.naturalHeight;
 			if (!sourceWidth || !sourceHeight) throw new Error('Image has no dimensions.');
-			const scale = Math.min(
-				1,
-				MAX_CLIENT_IMAGE_DIMENSION / Math.max(sourceWidth, sourceHeight)
-			);
+			const maxSide = Math.max(sourceWidth, sourceHeight);
+
+			// Preserve already-compressed photos that need no resizing so the server
+			// performs the single lossy encode (WebP) instead of adding a JPEG generation.
+			const isDirectFormat = /^image\/(jpeg|png|webp)$/i.test(file.type);
+			if (isDirectFormat && maxSide <= MAX_CLIENT_IMAGE_DIMENSION && file.size <= MAX_CLIENT_DIRECT_BYTES) {
+				const dataUrl = await fileToDataUrl(file);
+				if (dataUrl.startsWith('data:image/')) {
+					return { dataUrl, width: sourceWidth, height: sourceHeight };
+				}
+			}
+
+			const scale = Math.min(1, MAX_CLIENT_IMAGE_DIMENSION / maxSide);
 			const width = Math.max(1, Math.round(sourceWidth * scale));
 			const height = Math.max(1, Math.round(sourceHeight * scale));
 			const canvas = document.createElement('canvas');
@@ -344,7 +357,12 @@
 			context.fillStyle = '#ffffff';
 			context.fillRect(0, 0, width, height);
 			context.drawImage(image, 0, 0, width, height);
-			const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+			let dataUrl = '';
+			for (const quality of CLIENT_JPEG_QUALITIES) {
+				dataUrl = canvas.toDataURL('image/jpeg', quality);
+				const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+				if (Math.floor((base64.length * 3) / 4) <= MAX_CHAT_IMAGE_BYTES) break;
+			}
 			if (!dataUrl.startsWith('data:image/jpeg;base64,')) {
 				throw new Error('Could not encode image.');
 			}
