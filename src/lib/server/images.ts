@@ -1,7 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
-import { MAX_IMAGES_PER_ITEM, MAX_IMAGE_BYTES } from '../constants';
+import {
+	ITEM_IMAGE_MAX_DIMENSION,
+	ITEM_IMAGE_THUMB_DIMENSION,
+	ITEM_IMAGE_THUMB_WEBP_QUALITY,
+	ITEM_IMAGE_WEBP_QUALITY,
+	MAX_IMAGES_PER_ITEM,
+	MAX_IMAGE_BYTES
+} from '../constants';
 import type { AppConfig } from './config';
 import { newUuid } from './crypto';
 import { nowIso, type Db } from './db';
@@ -28,8 +35,6 @@ interface ImageRow {
 
 const ALLOWED_INPUT_FORMATS = new Set(['jpeg', 'png', 'webp', 'heif', 'avif']);
 const MAX_INPUT_PIXELS = 40_000_000;
-const FULL_SIZE = 2048;
-const THUMB_SIZE = 480;
 
 function mapImage(row: ImageRow): ItemImageRecord {
 	return {
@@ -136,8 +141,13 @@ export async function saveItemImage(
 			animated: false
 		})
 			.rotate()
-			.resize({ width: FULL_SIZE, height: FULL_SIZE, fit: 'inside', withoutEnlargement: true })
-			.webp({ quality: 82, effort: 4 })
+			.resize({
+				width: ITEM_IMAGE_MAX_DIMENSION,
+				height: ITEM_IMAGE_MAX_DIMENSION,
+				fit: 'inside',
+				withoutEnlargement: true
+			})
+			.webp({ quality: ITEM_IMAGE_WEBP_QUALITY, effort: 4 })
 			.toBuffer({ resolveWithObject: true });
 		fullBuffer = full.data;
 		width = full.info.width;
@@ -149,8 +159,13 @@ export async function saveItemImage(
 			animated: false
 		})
 			.rotate()
-			.resize({ width: THUMB_SIZE, height: THUMB_SIZE, fit: 'inside', withoutEnlargement: true })
-			.webp({ quality: 76, effort: 4 })
+			.resize({
+				width: ITEM_IMAGE_THUMB_DIMENSION,
+				height: ITEM_IMAGE_THUMB_DIMENSION,
+				fit: 'inside',
+				withoutEnlargement: true
+			})
+			.webp({ quality: ITEM_IMAGE_THUMB_WEBP_QUALITY, effort: 4 })
 			.toBuffer();
 	} catch (error) {
 		if (error instanceof UserError) throw error;

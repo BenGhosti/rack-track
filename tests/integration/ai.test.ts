@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { CHAT_IMAGE_MAX_DIMENSION } from '../../src/lib/constants';
 import type { AppConfig } from '../../src/lib/server/config';
 import { parseConfig } from '../../src/lib/server/config';
 import { closeDb, getDb } from '../../src/lib/server/db';
@@ -259,6 +260,23 @@ describe('Chat storage and images', () => {
 		expect(getConversation(db, conversation.id)).toBeNull();
 		expect(deleteConversation(db, config, conversation.id)).toBe(false);
 	});
+
+	it('retains high-resolution detail in chat photos for reading labels and serial numbers', async () => {
+		const source = await sharp({
+			create: { width: 3000, height: 1500, channels: 3, background: { r: 90, g: 110, b: 130 } }
+		})
+			.jpeg({ quality: 92 })
+			.toBuffer();
+		const processed = await processChatImageDataUrl(
+			`data:image/jpeg;base64,${source.toString('base64')}`
+		);
+		expect(processed.width).toBe(CHAT_IMAGE_MAX_DIMENSION);
+		expect(processed.height).toBe(CHAT_IMAGE_MAX_DIMENSION / 2);
+		const meta = await sharp(processed.buffer).metadata();
+		expect(meta.format).toBe('webp');
+		expect(meta.width).toBe(CHAT_IMAGE_MAX_DIMENSION);
+		expect(meta.height).toBe(CHAT_IMAGE_MAX_DIMENSION / 2);
+	});
 });
 
 describe('In-process MCP for the assistant', () => {
@@ -367,7 +385,8 @@ describe('AI chat route', () => {
 							name: 'Photo Drive',
 							category: 'Storage',
 							status: 'stored',
-							manufacturer: 'Test'
+							manufacturer: 'Test',
+							serialNumber: 'SN-4K7-9XQ2'
 						},
 						thoughtSignature
 					);
@@ -429,6 +448,17 @@ describe('AI chat route', () => {
 		expect(toolNames).toContain('create_item');
 		expect(toolNames).toContain('attach_photos_to_item');
 		expect(toolNames).toContain('delete_item');
+		const systemPrompt = providerRequests[0].body.messages.find(
+			(message: any) => message.role === 'system'
+		).content as string;
+		expect(systemPrompt).toContain('serialNumber');
+		expect(systemPrompt).toMatch(/serial number/i);
+		const createItemTool = providerRequests[0].body.tools.find(
+			(tool: any) => tool.function.name === 'create_item'
+		);
+		expect(createItemTool.function.parameters.properties.serialNumber.description).toMatch(
+			/serial number/i
+		);
 		const firstUserMessage = providerRequests[0].body.messages.find(
 			(message: any) => message.role === 'user'
 		);
@@ -461,6 +491,7 @@ describe('AI chat route', () => {
 		const item = items.find((entry) => entry.name === 'Photo Drive');
 		expect(item).toBeTruthy();
 		const detail = getItemDetail(db, item!.id)!;
+		expect(detail.serialNumber).toBe('SN-4K7-9XQ2');
 		expect(detail.images).toHaveLength(1);
 		expect(detail.images[0].isCover).toBe(true);
 		expect(detail.images[0].width).toBe(64);
@@ -521,6 +552,7 @@ describe('AI chat route', () => {
 			(message: any) => message.role === 'tool' && message.tool_call_id === 'call_search_1'
 		);
 		expect(searchToolResult.content).toContain('"totalMatches": 1');
+		expect(searchToolResult.content).toContain('"serialNumber": "SN-4K7-9XQ2"');
 
 		// Third turn: attach a new photo from a later message to the existing item.
 		const thirdResponse = await postChat(config, {

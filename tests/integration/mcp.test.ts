@@ -304,6 +304,7 @@ describe('MCP handler (2025-era stateless JSON-RPC)', () => {
 		expect(created.data.item.storageLocation).toBe('Lab');
 		expect(created.data.item.status).toBe('in_use');
 		expect(created.data.item.quantity).toBe(4);
+		expect(created.data.item.serialNumber).toBe('LAB-001');
 
 		const createdBad = await legacyCall('create_item', { name: 'Bad', category: 'Nonexistent' });
 		expect(createdBad.isError).toBe(true);
@@ -323,7 +324,8 @@ describe('MCP handler (2025-era stateless JSON-RPC)', () => {
 			quantity: 2,
 			storageLocation: null,
 			notes: 'Fan noisy',
-			manufacturer: null
+			manufacturer: null,
+			serialNumber: 'LAB-002'
 		});
 		expect(updated.isError, updated.text).toBe(false);
 		expect(updated.data.item.status).toBe('defective');
@@ -331,10 +333,18 @@ describe('MCP handler (2025-era stateless JSON-RPC)', () => {
 		expect(updated.data.item.storageLocation).toBeNull();
 		expect(updated.data.item.usageLocation).toBe('Lab / Rack 1');
 		expect(updated.data.item.manufacturer).toBeNull();
+		expect(updated.data.item.serialNumber).toBe('LAB-002');
 		const detailAfter = await legacyCall('get_item', { id: itemId });
 		expect(detailAfter.data.notes).toBe('Fan noisy');
 		expect(detailAfter.data.model).toBe('TL-SG108E');
 		expect(detailAfter.data.quantity).toBe(2);
+		expect(detailAfter.data.serialNumber).toBe('LAB-002');
+
+		const foundBySerial = await legacyCall('search_items', { query: 'LAB-002' });
+		expect(foundBySerial.isError, foundBySerial.text).toBe(false);
+		expect(foundBySerial.data.totalMatches).toBe(1);
+		expect(foundBySerial.data.items[0].id).toBe(itemId);
+		expect(foundBySerial.data.items[0].serialNumber).toBe('LAB-002');
 
 		// Hierarchy: component cannot be deleted before children are gone.
 		const component = await legacyCall('create_item', {

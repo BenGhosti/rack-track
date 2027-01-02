@@ -192,7 +192,7 @@ export function createRackTrackMcpServer(keyId = 'unknown'): McpServer {
 		{ name: 'racktrack', version: '1.0.0' },
 		{
 			instructions:
-				'RackTrack is a self-hosted hardware inventory. Tools with readOnlyHint=true only read data; other tools create, update or delete inventory items and locations. Item IDs are 12-character codes shown as XXXX-XXXX-XXXX (dashes optional). Categories and locations must already exist for create_item; use get_inventory_overview and list_locations first. Deleting an item fails while it still has components.'
+				'RackTrack is a self-hosted hardware inventory. Tools with readOnlyHint=true only read data; other tools create, update or delete inventory items and locations. Item IDs are 12-character codes shown as XXXX-XXXX-XXXX (dashes optional). Categories and locations must already exist for create_item; use get_inventory_overview and list_locations first. Store serial numbers read from item labels or provided by the user in serialNumber. Deleting an item fails while it still has components.'
 		}
 	);
 
@@ -424,7 +424,7 @@ export function createRackTrackMcpServer(keyId = 'unknown'): McpServer {
 		{
 			title: 'Create inventory item',
 			description:
-				'Create a new hardware item. Category must be an existing category name (see get_inventory_overview). Locations are existing location paths or unique names (see list_locations); they are not created automatically. Items are created without photos; photos can be added in the RackTrack web UI. Quantity represents how many identical units the item record stands for (default 1).',
+				'Create a new hardware item. Category must be an existing category name (see get_inventory_overview). Locations are existing location paths or unique names (see list_locations); they are not created automatically. Include serialNumber when the user or a photo label provides one. Items are created without photos; photos can be added in the RackTrack web UI. Quantity represents how many identical units the item record stands for (default 1).',
 			inputSchema: z.object({
 				name: z.string().trim().min(1).max(120).describe('Item name, e.g. "Dell PowerEdge R720"'),
 				quantity: z
@@ -469,7 +469,14 @@ export function createRackTrackMcpServer(keyId = 'unknown'): McpServer {
 					.describe('Parent item ID if this item is a component installed in another item'),
 				manufacturer: z.string().trim().max(100).optional(),
 				model: z.string().trim().max(100).optional(),
-				serialNumber: z.string().trim().max(120).optional(),
+				serialNumber: z
+					.string()
+					.trim()
+					.max(120)
+					.optional()
+					.describe(
+						'Serial number from the item label or user (max 120 characters). Transcribe exactly; omit if unknown'
+					),
 				barcode: z.string().trim().max(200).optional(),
 				notes: z.string().max(5000).optional()
 			}),
@@ -551,7 +558,15 @@ export function createRackTrackMcpServer(keyId = 'unknown'): McpServer {
 					.describe('Parent item ID, or null to detach'),
 				manufacturer: z.string().trim().max(100).nullable().optional(),
 				model: z.string().trim().max(100).nullable().optional(),
-				serialNumber: z.string().trim().max(120).nullable().optional(),
+				serialNumber: z
+					.string()
+					.trim()
+					.max(120)
+					.nullable()
+					.optional()
+					.describe(
+						'Serial number from the item label or user (max 120 characters), or null to clear. Transcribe exactly'
+					),
 				barcode: z.string().trim().max(200).nullable().optional(),
 				notes: z.string().max(5000).nullable().optional()
 			}),
