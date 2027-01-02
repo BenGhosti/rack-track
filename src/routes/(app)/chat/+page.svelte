@@ -7,12 +7,14 @@
 		LoaderCircle,
 		Menu,
 		Plus,
+		RefreshCw,
 		Send,
 		Trash,
 		Wrench,
 		X
 	} from '@lucide/svelte';
 	import { onMount, tick, untrack } from 'svelte';
+	import Markdown from '$lib/components/Markdown.svelte';
 	import type {
 		ChatConfirmation,
 		ChatConversation,
@@ -71,6 +73,7 @@
 	let attachments = $state<AttachmentDraft[]>([]);
 	let processingImages = $state(false);
 	let errorMessage = $state('');
+	let retryTarget = $state<{ conversationId: string } | null>(null);
 	let attachmentError = $state('');
 	let pageError = $state('');
 
@@ -126,6 +129,7 @@
 		pendingUser = null;
 		streamStatus = '';
 		errorMessage = '';
+		retryTarget = null;
 		pageError = '';
 		attachmentError = '';
 		attachments = [];
@@ -148,6 +152,7 @@
 		loadingConversation = true;
 		pageError = '';
 		errorMessage = '';
+		retryTarget = null;
 		try {
 			const response = await fetch(`/api/chat/conversations/${encodeURIComponent(id)}`);
 			let body: unknown = null;
@@ -215,6 +220,7 @@
 				toolActivity = [];
 				pendingUser = null;
 				errorMessage = '';
+				retryTarget = null;
 				attachmentError = '';
 				attachments = [];
 				input = '';
@@ -418,32 +424,18 @@
 		}
 	}
 
-	async function sendMessage(): Promise<void> {
-		if (streaming || loadingConversation || processingImages || confirmingId) return;
-		errorMessage = '';
-		pageError = '';
-		const content = input.trim();
-		if (!content && attachments.length === 0) {
-			errorMessage = 'Write a message or attach a photo.';
-			return;
-		}
-		if (content.length > MAX_CHAT_MESSAGE_LENGTH) {
-			errorMessage = `Message is too long (maximum ${MAX_CHAT_MESSAGE_LENGTH} characters).`;
-			return;
-		}
+	type ChatRequestPayload = {
+		conversationId: string | null;
+		message?: string;
+		images?: string[];
+		retry?: boolean;
+	};
 
-		const imagesPayload = attachments.map((attachment) => attachment.dataUrl);
-		const localImages = attachments.map((attachment) => ({
-			url: attachment.dataUrl,
-			width: attachment.width,
-			height: attachment.height
-		}));
-		const requestConversationId = activeId;
-
+	async function runChatRequest(payload: ChatRequestPayload): Promise<void> {
+		const wasRetry = payload.retry === true;
 		streaming = true;
 		streamStatus = 'Thinking…';
 		toolActivity = [];
-		pendingUser = { content, images: localImages };
 		let userMessageSaved = false;
 		let completed = false;
 
@@ -451,11 +443,7 @@
 			const response = await fetch('/api/chat', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					conversationId: requestConversationId,
-					message: content,
-					images: imagesPayload
-				})
+				body: JSON.stringify(payload)
 			});
 
 			if (!response.ok) {
@@ -493,7 +481,10 @@
 					userMessageSaved = true;
 					activeId = event.conversation.id;
 					conversationTitle = event.conversation.title;
-					messages = [...messages, event.userMessage, event.assistantMessage];
+					const withUser = messages.some((message) => message.id === event.userMessage.id)
+						? messages
+						: [...messages, event.userMessage];
+					messages = [...withUser, event.assistantMessage];
 					upsertConversation(event.conversation);
 					syncUrl(event.conversation.id);
 					pendingUser = null;
@@ -503,6 +494,7 @@
 					attachments = [];
 					attachmentError = '';
 					errorMessage = '';
+					retryTarget = null;
 					void tick().then(() => {
 						resizeInput();
 						void scrollToBottom('smooth');
@@ -521,6 +513,7 @@
 					attachments = [];
 					attachmentError = '';
 					errorMessage = event.error;
+					retryTarget = { conversationId: event.userMessage.conversationId };
 					void tick().then(() => {
 						resizeInput();
 						void scrollToBottom('smooth');
@@ -560,12 +553,13 @@
 				errorMessage =
 					error instanceof Error ? error.message : 'The AI request failed. Please try again.';
 			}
-			if (userMessageSaved) {
+			if (userMessageSaved || wasRetry) {
 				pendingUser = null;
 				input = '';
 				attachments = [];
 				attachmentError = '';
 				if (activeId) {
+					retryTarget = { conversationId: activeId };
 					try {
 						const response = await fetch(
 							`/api/chat/conversations/${encodeURIComponent(activeId)}`
@@ -591,6 +585,44 @@
 			streamStatus = '';
 			toolActivity = [];
 		}
+	}
+
+	async function sendMessage(): Promise<void> {
+		if (streaming || loadingConversation || processingImages || confirmingId) return;
+		errorMessage = '';
+		pageError = '';
+		retryTarget = null;
+		const content = input.trim();
+		if (!content && attachments.length === 0) {
+			errorMessage = 'Write a message or attach a photo.';
+			return;
+		}
+		if (content.length > MAX_CHAT_MESSAGE_LENGTH) {
+			errorMessage = `Message is too long (maximum ${MAX_CHAT_MESSAGE_LENGTH} characters).`;
+			return;
+		}
+
+		const imagesPayload = attachments.map((attachment) => attachment.dataUrl);
+		const localImages = attachments.map((attachment) => ({
+			url: attachment.dataUrl,
+			width: attachment.width,
+			height: attachment.height
+		}));
+		pendingUser = { content, images: localImages };
+		await runChatRequest({
+			conversationId: activeId,
+			message: content,
+			images: imagesPayload
+		});
+	}
+
+	async function retryLastResponse(): Promise<void> {
+		if (streaming || loadingConversation || processingImages || confirmingId) return;
+		if (!retryTarget) return;
+		errorMessage = '';
+		pageError = '';
+		pendingUser = null;
+		await runChatRequest({ conversationId: retryTarget.conversationId, retry: true });
 	}
 </script>
 
@@ -628,8 +660,8 @@
 		</section>
 	</div>
 {:else}
-	<div class="space-y-4">
-		<div class="flex flex-wrap items-end justify-between gap-2">
+	<div class="chat-page space-y-3 sm:space-y-4">
+		<div class="flex items-center justify-between gap-2 sm:items-end">
 			<div class="hidden sm:block">
 				<p class="mono text-xs font-semibold uppercase tracking-[0.2em] text-accent">
 					Inventory assistant
@@ -639,8 +671,8 @@
 					Ask about your inventory, update items, or attach a photo to create a new item.
 				</p>
 			</div>
-			<h1 class="page-title sm:hidden">AI Chat</h1>
-			<div class="flex items-center gap-2">
+			<h1 class="page-title text-lg sm:hidden">AI Chat</h1>
+			<div class="flex items-center gap-1.5 sm:gap-2">
 				<button
 					class="btn btn-secondary btn-sm lg:hidden"
 					type="button"
@@ -675,7 +707,7 @@
 			</div>
 		{/if}
 
-		<div class="grid gap-4 lg:grid-cols-[270px_minmax(0,1fr)]">
+		<div class="grid gap-3 sm:gap-4 lg:grid-cols-[270px_minmax(0,1fr)]">
 			<aside
 				class="card chat-history min-w-0 p-3 {historyOpen ? 'flex flex-col' : 'hidden'} lg:flex lg:flex-col"
 				aria-label="Conversation history"
@@ -733,15 +765,15 @@
 			</aside>
 
 			<section class="card chat-panel flex min-w-0 flex-col overflow-hidden" aria-label="Chat">
-				<header class="flex items-center gap-3 border-b border-line px-4 py-3">
+				<header class="flex items-center gap-2.5 border-b border-line px-3 py-2 sm:gap-3 sm:px-4 sm:py-3">
 					<span
-						class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent"
+						class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent sm:h-9 sm:w-9"
 					>
-						<Bot size={18} aria-hidden="true" />
+						<Bot size={17} aria-hidden="true" />
 					</span>
 					<div class="min-w-0 flex-1">
 						<h2 class="truncate text-sm font-semibold">{conversationTitle}</h2>
-						<p class="truncate text-[11px] text-faint">
+						<p class="hidden truncate text-[11px] text-faint sm:block">
 							{#if data.aiModel}
 								<span class="mono">{data.aiModel}</span> ·
 							{:else}
@@ -756,22 +788,22 @@
 				</header>
 
 				<div
-					class="chat-messages flex-1 overflow-y-auto px-3 py-4 sm:px-5"
+					class="chat-messages flex-1 overflow-y-auto px-2.5 py-3 sm:px-5 sm:py-4"
 					bind:this={messagesEl}
 				>
 					{#if messages.length === 0 && !pendingUser}
-						<div class="flex min-h-full flex-col items-center justify-center px-2 py-6 text-center">
+						<div class="flex min-h-full flex-col items-center justify-center px-1 py-4 text-center sm:px-2 sm:py-6">
 							<div
-								class="flex h-14 w-14 items-center justify-center rounded-2xl bg-accent/10 text-accent"
+								class="flex h-11 w-11 items-center justify-center rounded-2xl bg-accent/10 text-accent sm:h-14 sm:w-14"
 							>
-								<Bot size={28} aria-hidden="true" />
+								<Bot size={24} aria-hidden="true" />
 							</div>
-							<h2 class="mt-4 text-lg font-bold sm:text-xl">How can I help with your inventory?</h2>
-							<p class="mt-2 max-w-md text-sm leading-relaxed text-muted">
+							<h2 class="mt-3 text-base font-bold sm:mt-4 sm:text-xl">How can I help with your inventory?</h2>
+							<p class="mt-1.5 max-w-md text-xs leading-relaxed text-muted sm:mt-2 sm:text-sm">
 								Ask about items, locations or categories — or attach a photo and ask me to add the
 								item. I can read and update inventory through RackTrack's tools.
 							</p>
-							<div class="mt-5 grid w-full max-w-lg gap-2 sm:grid-cols-2">
+							<div class="mt-4 grid w-full max-w-lg gap-1.5 sm:mt-5 sm:grid-cols-2 sm:gap-2">
 								{#each examplePrompts as prompt}
 									<button
 										type="button"
@@ -784,11 +816,11 @@
 							</div>
 						</div>
 					{:else}
-						<div class="space-y-4">
+						<div class="space-y-3 sm:space-y-4">
 							{#each messages as message (message.id)}
 								{#if message.role === 'user'}
 									<div class="flex flex-col items-end gap-1.5">
-										<div class="message-user max-w-[88%] sm:max-w-[78%]">
+										<div class="message-user max-w-[92%] sm:max-w-[78%]">
 											{#if message.content}
 												<p class="whitespace-pre-wrap break-words">{message.content}</p>
 											{/if}
@@ -823,9 +855,9 @@
 										>
 											<Bot size={15} aria-hidden="true" />
 										</span>
-										<div class="min-w-0 max-w-[88%] sm:max-w-[82%]">
+										<div class="min-w-0 max-w-[92%] sm:max-w-[82%]">
 											<div class="message-assistant">
-												<p class="whitespace-pre-wrap break-words">{message.content}</p>
+												<Markdown content={message.content} />
 											</div>
 											{#if message.toolActivity.length > 0}
 												<div class="mt-2 flex flex-wrap gap-1.5">
@@ -892,7 +924,7 @@
 
 							{#if pendingUser}
 								<div class="flex flex-col items-end gap-1.5">
-									<div class="message-user max-w-[88%] sm:max-w-[78%]">
+									<div class="message-user max-w-[92%] sm:max-w-[78%]">
 										{#if pendingUser.content}
 											<p class="whitespace-pre-wrap break-words">{pendingUser.content}</p>
 										{/if}
@@ -921,7 +953,42 @@
 									>
 										<Bot size={15} aria-hidden="true" />
 									</span>
-									<div class="min-w-0 max-w-[88%] sm:max-w-[82%]">
+									<div class="min-w-0 max-w-[92%] sm:max-w-[82%]">
+										<div class="message-assistant inline-flex items-center gap-2 text-muted">
+											<LoaderCircle size={14} class="animate-spin" aria-hidden="true" />
+											<span class="text-xs">{streamStatus || 'Thinking…'}</span>
+										</div>
+										{#if toolActivity.length > 0}
+											<div class="mt-2 flex flex-wrap gap-1.5">
+												{#each toolActivity as activity}
+													<span
+														class="tool-chip"
+														class:tool-chip-error={!activity.ok}
+														title={activity.name}
+													>
+														<Wrench size={12} class="mt-0.5 shrink-0" aria-hidden="true" />
+														<span class="mono shrink-0 text-[10px] uppercase tracking-wide text-faint">
+															{activity.name.replaceAll('_', ' ')}
+														</span>
+														{#if activity.summary}
+															<span class="min-w-0 break-words">· {activity.summary}</span>
+														{/if}
+													</span>
+												{/each}
+											</div>
+										{/if}
+									</div>
+								</div>
+							{/if}
+
+							{#if streaming && !pendingUser}
+								<div class="flex items-start gap-2.5">
+									<span
+										class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent"
+									>
+										<Bot size={15} aria-hidden="true" />
+									</span>
+									<div class="min-w-0 max-w-[92%] sm:max-w-[82%]">
 										<div class="message-assistant inline-flex items-center gap-2 text-muted">
 											<LoaderCircle size={14} class="animate-spin" aria-hidden="true" />
 											<span class="text-xs">{streamStatus || 'Thinking…'}</span>
@@ -952,15 +1019,31 @@
 					{/if}
 				</div>
 
-				<div class="border-t border-line bg-bg-elevated/50 p-3 sm:p-4">
+				<div class="border-t border-line bg-bg-elevated/50 p-2.5 sm:p-4">
 					{#if errorMessage}
-						<div class="alert alert-error mb-3" role="alert">
+						<div class="alert alert-error mb-2 sm:mb-3" role="alert">
 							<CircleExclamationPoint size={16} aria-hidden="true" />
-							<span class="min-w-0 flex-1">{errorMessage}</span>
+							<div class="min-w-0 flex-1 space-y-2">
+								<p class="break-words">{errorMessage}</p>
+								{#if retryTarget}
+									<button
+										type="button"
+										class="btn btn-secondary btn-sm"
+										onclick={() => void retryLastResponse()}
+										disabled={streaming || loadingConversation || processingImages}
+									>
+										<RefreshCw size={13} aria-hidden="true" />
+										Retry
+									</button>
+								{/if}
+							</div>
 							<button
 								type="button"
 								class="shrink-0 rounded p-0.5 hover:bg-surface-2"
-								onclick={() => (errorMessage = '')}
+								onclick={() => {
+									errorMessage = '';
+									retryTarget = null;
+								}}
 								aria-label="Dismiss error"
 							>
 								<X size={15} aria-hidden="true" />
@@ -1080,9 +1163,12 @@
 							{/if}
 						</button>
 					</form>
-					<p class="mt-2 text-[11px] leading-relaxed text-faint">
-						The assistant can read and change inventory through RackTrack tools. Verify important
-						changes before relying on them.
+					<p class="mt-1.5 text-[10px] leading-snug text-faint sm:mt-2 sm:text-[11px] sm:leading-relaxed">
+						<span class="hidden sm:inline">
+							The assistant can read and change inventory through RackTrack tools. Verify
+							important changes before relying on them.
+						</span>
+						<span class="sm:hidden">Verify important changes before relying on them.</span>
 					</p>
 				</div>
 			</section>
@@ -1094,6 +1180,9 @@
 	.chat-panel {
 		height: calc(100dvh - 16.5rem - env(safe-area-inset-bottom));
 		min-height: 26rem;
+	}
+	.chat-page {
+		min-width: 0;
 	}
 	.message-user {
 		border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
@@ -1165,6 +1254,35 @@
 		max-height: 9rem;
 		resize: none;
 		overflow-y: auto;
+	}
+	@media (max-width: 639px) {
+		.chat-page {
+			margin-top: -0.375rem;
+		}
+		.chat-page .chat-panel {
+			height: calc(100dvh - 13rem - env(safe-area-inset-bottom));
+			min-height: 22rem;
+		}
+		.chat-page .message-user,
+		.chat-page .message-assistant {
+			padding: 0.55rem 0.7rem;
+			font-size: 0.84rem;
+		}
+		.chat-page .message-user {
+			line-height: 1.45;
+		}
+		.chat-page .message-assistant {
+			line-height: 1.48;
+		}
+		.chat-page .example-prompt {
+			padding: 0.48rem 0.7rem;
+			font-size: 0.78rem;
+		}
+		.chat-page .chat-input {
+			min-height: 2.5rem;
+			padding: 0.5rem 0.7rem;
+			font-size: 0.9rem;
+		}
 	}
 	@media (min-width: 1024px) {
 		.chat-panel {

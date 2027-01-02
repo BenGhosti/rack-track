@@ -8,6 +8,7 @@ import {
 	cleanConversationTitle,
 	createConversation,
 	deleteConversation,
+	getConversation,
 	getConversationSummary,
 	isAiEnabled,
 	savePendingConfirmations
@@ -53,6 +54,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	}
 	const record = body as Record<string, unknown>;
 
+	const retry = record.retry === true;
+	if (record.retry !== undefined && typeof record.retry !== 'boolean') {
+		return json({ error: 'Retry must be a boolean.' }, { status: 400 });
+	}
 	if (record.message !== undefined && typeof record.message !== 'string') {
 		return json({ error: 'Message must be text.' }, { status: 400 });
 	}
@@ -77,6 +82,17 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		}
 		conversationId = record.conversationId.trim();
 	}
+	if (retry) {
+		if (!conversationId) {
+			return json({ error: 'Conversation ID is required to retry.' }, { status: 400 });
+		}
+		if (message.trim() !== '') {
+			return json({ error: 'Retry requests cannot include a new message.' }, { status: 400 });
+		}
+		if (images.length > 0) {
+			return json({ error: 'Retry requests cannot include photos.' }, { status: 400 });
+		}
+	}
 	if (conversationId && !getConversationSummary(db, conversationId)) {
 		return json({ error: 'Conversation not found.' }, { status: 404 });
 	}
@@ -90,25 +106,38 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		);
 	}
 
-	let createdConversation = false;
-	if (!conversationId) {
-		const title = cleanConversationTitle(message, images.length > 0);
-		conversationId = createConversation(db, title).id;
-		createdConversation = true;
-	}
-
 	let userMessage: ChatMessage;
-	try {
-		userMessage = await addUserMessage(db, config, conversationId, message, images);
-	} catch (error) {
-		if (createdConversation) deleteConversation(db, config, conversationId);
-		if (error instanceof UserError) {
-			return json({ error: error.message }, { status: 400 });
+	if (retry) {
+		const conversation = getConversation(db, conversationId);
+		const lastMessage = conversation?.messages.at(-1);
+		if (!lastMessage || lastMessage.role !== 'user') {
+			return json(
+				{ error: 'The latest message cannot be retried because an answer already follows it.' },
+				{ status: 409 }
+			);
 		}
-		throw error;
-	}
+		userMessage = lastMessage;
+		recordRateLimitFailure(db, limitKey, RATE_LIMIT_RULES.aiChat);
+	} else {
+		let createdConversation = false;
+		if (!conversationId) {
+			const title = cleanConversationTitle(message, images.length > 0);
+			conversationId = createConversation(db, title).id;
+			createdConversation = true;
+		}
 
-	recordRateLimitFailure(db, limitKey, RATE_LIMIT_RULES.aiChat);
+		try {
+			userMessage = await addUserMessage(db, config, conversationId, message, images);
+		} catch (error) {
+			if (createdConversation) deleteConversation(db, config, conversationId);
+			if (error instanceof UserError) {
+				return json({ error: error.message }, { status: 400 });
+			}
+			throw error;
+		}
+
+		recordRateLimitFailure(db, limitKey, RATE_LIMIT_RULES.aiChat);
+	}
 
 	const encoder = new TextEncoder();
 	let closed = false;
