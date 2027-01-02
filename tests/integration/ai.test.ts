@@ -772,4 +772,69 @@ describe('AI chat route', () => {
 		expect(badRequestError.error).toContain('HTTP 400');
 		expect(badRequestError.error).toContain('thought_signature');
 	});
+
+	it('retries the last failed user message without duplicating it or its photos', async () => {
+		const config = parseConfig(process.env);
+		const db = getDb();
+		setAiEnabled(db, true);
+
+		let attempts = 0;
+		providerResponder = () => {
+			attempts++;
+			if (attempts === 1) {
+				return { status: 503, body: { error: { message: 'Service unavailable' } } };
+			}
+			return { body: { choices: [{ message: { role: 'assistant', content: 'Recovered answer' } }] } };
+		};
+
+		const firstResponse = await postChat(config, {
+			message: 'Retry this photo',
+			images: [await jpegDataUrl()]
+		});
+		expect(firstResponse.status).toBe(200);
+		const firstEvents = parseNdjson(await firstResponse.text());
+		const firstError = firstEvents.find((event) => event.type === 'error');
+		expect(firstError.error).toContain('HTTP 503');
+		expect(firstError.error).toMatch(/temporarily unavailable/i);
+		expect(firstEvents.some((event) => event.type === 'done')).toBe(false);
+		const conversationId = firstError.userMessage.conversationId;
+		expect(getConversation(db, conversationId)!.messages).toHaveLength(1);
+
+		const retryResponse = await postChat(config, { conversationId, retry: true });
+		expect(retryResponse.status).toBe(200);
+		const retryEvents = parseNdjson(await retryResponse.text());
+		const retryDone = retryEvents.find((event) => event.type === 'done');
+		expect(retryDone.assistantMessage.content).toBe('Recovered answer');
+		expect(retryDone.userMessage.id).toBe(firstError.userMessage.id);
+		const stored = getConversation(db, conversationId)!;
+		expect(stored.messages).toHaveLength(2);
+		expect(stored.messages.map((message) => message.role)).toEqual(['user', 'assistant']);
+
+		expect(providerRequests).toHaveLength(2);
+		const retryRequest = providerRequests[1].body;
+		const lastUser = [...retryRequest.messages].reverse().find((message: any) => message.role === 'user');
+		expect(Array.isArray(lastUser.content)).toBe(true);
+		expect(
+			lastUser.content.some(
+				(part: any) =>
+					part.type === 'image_url' && part.image_url.url.startsWith('data:image/webp;base64,')
+			)
+		).toBe(true);
+
+		const notRetryable = await postChat(config, { conversationId, retry: true });
+		expect(notRetryable.status).toBe(409);
+		const retryWithMessage = await postChat(config, {
+			conversationId,
+			retry: true,
+			message: 'New text is not allowed'
+		});
+		expect(retryWithMessage.status).toBe(400);
+		const retryWithoutConversation = await postChat(config, { retry: true });
+		expect(retryWithoutConversation.status).toBe(400);
+		const retryUnknownConversation = await postChat(config, {
+			conversationId: 'does-not-exist',
+			retry: true
+		});
+		expect(retryUnknownConversation.status).toBe(404);
+	});
 });

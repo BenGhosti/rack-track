@@ -131,6 +131,11 @@ function providerHttpErrorMessage(
 	} else if (status === 429) {
 		message =
 			'The AI provider rate limit or quota was reached (HTTP 429). Try again later or check your provider plan.';
+	} else if (status === 503) {
+		message =
+			'The AI provider is temporarily unavailable (HTTP 503). Please try again in a moment.';
+	} else if (status >= 500) {
+		message = `The AI provider had a server error (HTTP ${status}). Please try again.`;
 	} else {
 		message = `The AI provider rejected the request (HTTP ${status}).`;
 	}
